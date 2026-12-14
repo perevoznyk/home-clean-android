@@ -1,0 +1,1535 @@
+package eu.belgium.perevoznyk.home.clean.ui
+
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.heightIn
+import eu.belgium.perevoznyk.home.clean.data.HomeCleanDao
+import eu.belgium.perevoznyk.home.clean.data.RoomPhotos
+import eu.belgium.perevoznyk.home.clean.data.describe
+import eu.belgium.perevoznyk.home.clean.data.label
+import eu.belgium.perevoznyk.home.clean.reminders.runReminderCheckNow
+import kotlinx.coroutines.CoroutineScope
+import java.time.Month
+import java.time.format.TextStyle
+import java.util.Locale
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Archive
+import androidx.compose.material.icons.filled.BeachAccess
+import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.List
+import androidx.compose.material.icons.filled.MeetingRoom
+import androidx.compose.material.icons.filled.PictureAsPdf
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.Unarchive
+import androidx.compose.material.icons.filled.UploadFile
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import eu.belgium.perevoznyk.home.clean.data.BackupPayload
+import eu.belgium.perevoznyk.home.clean.data.CustomUnit
+import eu.belgium.perevoznyk.home.clean.data.DEFAULT_ROOM_NAMES
+import eu.belgium.perevoznyk.home.clean.data.ExportImportAndPdf
+import eu.belgium.perevoznyk.home.clean.data.HomeCleanDatabase
+import eu.belgium.perevoznyk.home.clean.data.PREDEFINED_ROOM_ICONS
+import eu.belgium.perevoznyk.home.clean.data.PlanningRule
+import eu.belgium.perevoznyk.home.clean.data.ReminderConfig
+import eu.belgium.perevoznyk.home.clean.data.ReminderMode
+import eu.belgium.perevoznyk.home.clean.data.RepeatConfig
+import eu.belgium.perevoznyk.home.clean.data.RepeatType
+import eu.belgium.perevoznyk.home.clean.data.RoomEntity
+import eu.belgium.perevoznyk.home.clean.data.ScheduleEngine
+import eu.belgium.perevoznyk.home.clean.data.ScheduleGroupMode
+import eu.belgium.perevoznyk.home.clean.data.SubtaskItem
+import eu.belgium.perevoznyk.home.clean.data.TaskEntity
+import eu.belgium.perevoznyk.home.clean.data.TaskGroupEntity
+import eu.belgium.perevoznyk.home.clean.data.TaskSortOption
+import eu.belgium.perevoznyk.home.clean.data.VacationSettings
+import eu.belgium.perevoznyk.home.clean.data.formatEpochDay
+import eu.belgium.perevoznyk.home.clean.data.formatOverdueLabel
+import eu.belgium.perevoznyk.home.clean.data.formatTime
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.util.UUID
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun HomeCleanScreen() {
+    val context = LocalContext.current
+    val dao = remember { HomeCleanDatabase.getInstance(context).dao() }
+    val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    val prefs = remember { context.getSharedPreferences("home_clean_prefs", Context.MODE_PRIVATE) }
+    var vacation by remember {
+        mutableStateOf(
+            VacationSettings(
+                enabled = prefs.getBoolean("vac_enabled", false),
+                startEpochDay = if (prefs.contains("vac_start")) prefs.getLong("vac_start", 0L) else null,
+                endEpochDay = if (prefs.contains("vac_end")) prefs.getLong("vac_end", 0L) else null,
+                globalReminderHour = prefs.getInt("global_hour", 9),
+                globalReminderMinute = prefs.getInt("global_minute", 0)
+            )
+        )
+    }
+
+    fun persistVacation(updated: VacationSettings) {
+        vacation = updated
+        prefs.edit().apply {
+            putBoolean("vac_enabled", updated.enabled)
+            updated.startEpochDay?.let { putLong("vac_start", it) } ?: remove("vac_start")
+            updated.endEpochDay?.let { putLong("vac_end", it) } ?: remove("vac_end")
+            putInt("global_hour", updated.globalReminderHour)
+            putInt("global_minute", updated.globalReminderMinute)
+            apply()
+        }
+        runReminderCheckNow(context)
+    }
+
+    val rooms by dao.observeRooms().collectAsState(initial = emptyList())
+    val groups by dao.observeGroups().collectAsState(initial = emptyList())
+    val activeTasks by dao.observeActiveTasks().collectAsState(initial = emptyList())
+    val archivedTasks by dao.observeArchivedTasks().collectAsState(initial = emptyList())
+
+    LaunchedEffect(activeTasks, vacation) {
+        val today = LocalDate.now()
+        val updatedList = ScheduleEngine.applyAutomatedRules(activeTasks, today, vacation)
+        withContext(Dispatchers.IO) {
+            updatedList.forEachIndexed { idx, updated ->
+                if (idx < activeTasks.size && updated != activeTasks[idx]) {
+                    dao.updateTask(updated)
+                }
+            }
+        }
+    }
+
+    var selectedTab by remember { mutableIntStateOf(0) }
+    var selectedDate by remember { mutableStateOf(LocalDate.now()) }
+    var scheduleGroupMode by remember { mutableStateOf(ScheduleGroupMode.NONE) }
+    var sortOption by remember { mutableStateOf(TaskSortOption.DATE) }
+
+    var showTaskDialog by remember { mutableStateOf(false) }
+    var editingTask by remember { mutableStateOf<TaskEntity?>(null) }
+    var showRoomDialog by remember { mutableStateOf(false) }
+    var showGroupDialog by remember { mutableStateOf(false) }
+    var showVacationDialog by remember { mutableStateOf(false) }
+    var showDatePicker by remember { mutableStateOf(false) }
+    var pendingImport by remember { mutableStateOf<BackupPayload?>(null) }
+    var movingTask by remember { mutableStateOf<TaskEntity?>(null) }
+    var editingRoom by remember { mutableStateOf<RoomEntity?>(null) }
+    var roomToDelete by remember { mutableStateOf<RoomEntity?>(null) }
+    var taskToDelete by remember { mutableStateOf<TaskEntity?>(null) }
+
+    val exportJsonLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri: Uri? ->
+        uri?.let {
+            scope.launch(Dispatchers.IO) {
+                val allTasks = dao.getAllTasksOnce()
+                val res = ExportImportAndPdf.exportToJsonUri(context, it, rooms, groups, allTasks, vacation)
+                snackbarHostState.showSnackbar(
+                    if (res.isSuccess) "Exported JSON backup" else "JSON export failed: ${res.exceptionOrNull()?.message}"
+                )
+            }
+        }
+    }
+
+    val importJsonLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        uri?.let {
+            scope.launch(Dispatchers.IO) {
+                val res = ExportImportAndPdf.importFromJsonUri(context, it)
+                res.onSuccess { data ->
+                    withContext(Dispatchers.Main) { pendingImport = data }
+                }.onFailure { err ->
+                    snackbarHostState.showSnackbar("Import failed: ${err.message}")
+                }
+            }
+        }
+    }
+
+    fun applyImport(data: BackupPayload, replace: Boolean) {
+        scope.launch(Dispatchers.IO) {
+            runCatching {
+                val restoredRooms = ExportImportAndPdf.restoreRoomPhotos(context, data)
+                if (replace) {
+                    dao.replaceAllData(restoredRooms, data.groups, data.tasks)
+                    withContext(Dispatchers.Main) { persistVacation(data.vacationSettings) }
+                } else {
+                    dao.mergeData(restoredRooms, data.groups, data.tasks)
+                }
+                RoomPhotos.deleteUnused(context, dao.getAllRoomsOnce())
+            }.onSuccess {
+                snackbarHostState.showSnackbar(if (replace) "Backup restored" else "Backup merged")
+            }.onFailure { err ->
+                snackbarHostState.showSnackbar("Import failed: ${err.message}")
+            }
+        }
+    }
+
+    val exportPdfLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/pdf")
+    ) { uri: Uri? ->
+        uri?.let {
+            scope.launch(Dispatchers.IO) {
+                val allTasks = dao.getAllTasksOnce()
+                val res = ExportImportAndPdf.exportTasksPdfToUri(
+                    context, it, allTasks, rooms, groups,
+                    vacation.globalReminderHour, vacation.globalReminderMinute
+                )
+                snackbarHostState.showSnackbar(
+                    if (res.isSuccess) "Saved PDF report" else "PDF export failed: ${res.exceptionOrNull()?.message}"
+                )
+            }
+        }
+    }
+
+    val roomMap = remember(rooms) { rooms.associateBy { it.id } }
+    val groupMap = remember(groups) { groups.associateBy { it.id } }
+    val activeTaskCountByRoom = remember(activeTasks) {
+        activeTasks.groupingBy { it.roomId }.eachCount()
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("HomeClean") },
+                actions = {
+                    IconButton(onClick = { showVacationDialog = true }) {
+                        Icon(Icons.Default.BeachAccess, contentDescription = "Vacation & Global Time")
+                    }
+                    IconButton(onClick = { exportJsonLauncher.launch("home_clean_backup.json") }) {
+                        Icon(Icons.Default.UploadFile, contentDescription = "Export JSON")
+                    }
+                    IconButton(onClick = { importJsonLauncher.launch(arrayOf("application/json", "*/*")) }) {
+                        Icon(Icons.Default.Download, contentDescription = "Import JSON")
+                    }
+                    IconButton(onClick = { exportPdfLauncher.launch("home_clean_tasks.pdf") }) {
+                        Icon(Icons.Default.PictureAsPdf, contentDescription = "Save PDF")
+                    }
+                }
+            )
+        },
+        floatingActionButton = {
+            FloatingActionButton(
+                onClick = {
+                    if (selectedTab == 2) {
+                        showRoomDialog = true
+                    } else {
+                        editingTask = null
+                        showTaskDialog = true
+                    }
+                }
+            ) {
+                Icon(Icons.Default.Add, contentDescription = "Add")
+            }
+        },
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        bottomBar = {
+            NavigationBar {
+                NavigationBarItem(
+                    selected = selectedTab == 0,
+                    onClick = { selectedTab = 0 },
+                    icon = { Icon(Icons.Default.CalendarMonth, contentDescription = null) },
+                    label = { Text("Schedule") }
+                )
+                NavigationBarItem(
+                    selected = selectedTab == 1,
+                    onClick = { selectedTab = 1 },
+                    icon = { Icon(Icons.Default.List, contentDescription = null) },
+                    label = { Text("Tasks") }
+                )
+                NavigationBarItem(
+                    selected = selectedTab == 2,
+                    onClick = { selectedTab = 2 },
+                    icon = { Icon(Icons.Default.MeetingRoom, contentDescription = null) },
+                    label = { Text("Rooms") }
+                )
+                NavigationBarItem(
+                    selected = selectedTab == 3,
+                    onClick = { selectedTab = 3 },
+                    icon = { Icon(Icons.Default.History, contentDescription = null) },
+                    label = { Text("History") }
+                )
+                NavigationBarItem(
+                    selected = selectedTab == 4,
+                    onClick = { selectedTab = 4 },
+                    icon = { Icon(Icons.Default.Archive, contentDescription = null) },
+                    label = { Text("Archive") }
+                )
+            }
+        }
+    ) { padding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .padding(horizontal = 12.dp)
+        ) {
+            if (vacation.enabled) {
+                Card(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                    Text(
+                        text = "Vacation mode active: ${vacation.startEpochDay?.let(::formatEpochDay) ?: "-"} to ${vacation.endEpochDay?.let(::formatEpochDay) ?: "-"}",
+                        modifier = Modifier.padding(10.dp),
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+
+            when (selectedTab) {
+                0 -> {
+                    val today = LocalDate.now()
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Button(onClick = { selectedDate = selectedDate.minusDays(1) }) { Text("< Prev") }
+                        TextButton(onClick = { showDatePicker = true }) {
+                            Text(
+                                text = if (selectedDate == today) "Today ($selectedDate)" else selectedDate.toString(),
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        Button(onClick = { selectedDate = selectedDate.plusDays(1) }) { Text("Next >") }
+                    }
+
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = false,
+                            onClick = { selectedDate = today },
+                            label = { Text("Today") }
+                        )
+                        FilterChip(
+                            selected = scheduleGroupMode == ScheduleGroupMode.NONE,
+                            onClick = { scheduleGroupMode = ScheduleGroupMode.NONE },
+                            label = { Text("Flat") }
+                        )
+                        FilterChip(
+                            selected = scheduleGroupMode == ScheduleGroupMode.BY_ROOM,
+                            onClick = { scheduleGroupMode = ScheduleGroupMode.BY_ROOM },
+                            label = { Text("By Room") }
+                        )
+                        FilterChip(
+                            selected = scheduleGroupMode == ScheduleGroupMode.BY_GROUP,
+                            onClick = { scheduleGroupMode = ScheduleGroupMode.BY_GROUP },
+                            label = { Text("By Group") }
+                        )
+                    }
+
+                    val dayTasks = activeTasks.filter {
+                        val due = LocalDate.ofEpochDay(it.dueDateEpochDay)
+                        due == selectedDate || (selectedDate == today && due.isBefore(today))
+                    }
+
+                    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (dayTasks.isEmpty()) {
+                            item(key = "empty_day") {
+                                Text(
+                                    "Nothing planned for this day.",
+                                    modifier = Modifier.padding(16.dp),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        when (scheduleGroupMode) {
+                            ScheduleGroupMode.NONE -> {
+                                items(dayTasks, key = { it.id }) { task ->
+                                    TaskCardFor(task = task, roomMap = roomMap, groupMap = groupMap, overdueReference = selectedDate, dao = dao, scope = scope, onEdit = { editingTask = task; showTaskDialog = true }, onMove = { movingTask = task })
+                                }
+                            }
+                            ScheduleGroupMode.BY_ROOM -> {
+                                val grouped = dayTasks.groupBy { it.roomId?.let { id -> roomMap[id]?.name } ?: "House" }
+                                grouped.forEach { (roomLabel, items) ->
+                                    item(key = "room_$roomLabel") {
+                                        Text(roomLabel, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 6.dp))
+                                    }
+                                    items(items, key = { it.id }) { task ->
+                                        TaskCardFor(task = task, roomMap = roomMap, groupMap = groupMap, overdueReference = selectedDate, dao = dao, scope = scope, onEdit = { editingTask = task; showTaskDialog = true }, onMove = { movingTask = task })
+                                    }
+                                }
+                            }
+                            ScheduleGroupMode.BY_GROUP -> {
+                                val grouped = dayTasks.groupBy { it.groupId?.let { id -> groupMap[id]?.name } ?: "Ungrouped" }
+                                grouped.forEach { (groupLabel, items) ->
+                                    item(key = "grp_$groupLabel") {
+                                        Text(groupLabel, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 6.dp))
+                                    }
+                                    items(items, key = { it.id }) { task ->
+                                        TaskCardFor(task = task, roomMap = roomMap, groupMap = groupMap, overdueReference = selectedDate, dao = dao, scope = scope, onEdit = { editingTask = task; showTaskDialog = true }, onMove = { movingTask = task })
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                1 -> {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            TaskSortOption.entries.forEach { option ->
+                                FilterChip(
+                                    selected = sortOption == option,
+                                    onClick = { sortOption = option },
+                                    label = { Text(option.name.lowercase().replaceFirstChar(Char::uppercase)) }
+                                )
+                            }
+                        }
+                        TextButton(onClick = { showGroupDialog = true }) { Text("Groups") }
+                    }
+
+                    val sortedTasks = remember(activeTasks, sortOption, roomMap, groupMap) {
+                        when (sortOption) {
+                            TaskSortOption.DATE -> activeTasks.sortedBy { it.dueDateEpochDay }
+                            TaskSortOption.ROOM -> activeTasks.sortedBy { it.roomId?.let { id -> roomMap[id]?.name } ?: "House" }
+                            TaskSortOption.GROUP -> activeTasks.sortedBy { it.groupId?.let { id -> groupMap[id]?.name } ?: "ZZZ" }
+                            TaskSortOption.ALPHABETICAL -> activeTasks.sortedBy { it.name.lowercase() }
+                        }
+                    }
+
+                    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(sortedTasks, key = { it.id }) { task ->
+                            TaskCardFor(task = task, roomMap = roomMap, groupMap = groupMap, overdueReference = null, dao = dao, scope = scope, onEdit = { editingTask = task; showTaskDialog = true }, onMove = { movingTask = task })
+                        }
+                    }
+                }
+
+                2 -> {
+                    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        item(key = "house_general") {
+                            val houseActiveCount = activeTaskCountByRoom[null] ?: 0
+                            Card(modifier = Modifier.fillMaxWidth()) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    RoomIcon(null, 44.dp)
+                                    Spacer(Modifier.width(12.dp))
+                                    Column {
+                                        Text("House", fontWeight = FontWeight.Bold)
+                                        Text(
+                                            text = "Whole-house maintenance ($houseActiveCount active)",
+                                            style = MaterialTheme.typography.bodySmall
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        items(rooms, key = { it.id }) { room ->
+                            val count = activeTaskCountByRoom[room.id] ?: 0
+                            Card(
+                                modifier = Modifier.fillMaxWidth().clickable {
+                                    editingRoom = room
+                                    showRoomDialog = true
+                                }
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    RoomIcon(room, 44.dp)
+                                    Spacer(Modifier.width(12.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(room.name, fontWeight = FontWeight.Bold)
+                                        Text(
+                                            text = "$count active tasks - tap to edit",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    IconButton(onClick = { roomToDelete = room }) {
+                                        Icon(Icons.Default.Delete, contentDescription = "Remove room")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                3 -> {
+                    val allHistoryTasks = activeTasks + archivedTasks
+                    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(allHistoryTasks, key = { "hist_${it.id}" }) { task ->
+                            Card(modifier = Modifier.fillMaxWidth()) {
+                                Column(modifier = Modifier.padding(12.dp)) {
+                                    Text(task.name, fontWeight = FontWeight.Bold)
+                                    Text("Executions: ${task.executionCount}")
+                                    Text("Last execution: ${task.lastExecutionEpochDay?.let(::formatEpochDay) ?: "Never"}")
+                                }
+                            }
+                        }
+                    }
+                }
+
+                4 -> {
+                    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(archivedTasks, key = { "arch_${it.id}" }) { task ->
+                            Card(modifier = Modifier.fillMaxWidth()) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(12.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(task.name, fontWeight = FontWeight.Bold)
+                                        Text("Repeat: ${task.repeatConfig.describe()}  -  last due ${formatEpochDay(task.dueDateEpochDay)}", style = MaterialTheme.typography.bodySmall)
+                                    }
+                                    IconButton(onClick = { taskToDelete = task }) {
+                                        Icon(Icons.Default.Delete, contentDescription = "Delete task")
+                                    }
+                                    Button(onClick = {
+                                        val reactivated = task.copy(
+                                            isArchived = false,
+                                            dueDateEpochDay = LocalDate.now().toEpochDay(),
+                                            reminder = task.reminder.copy(remindersSentCount = 0, lastReminderEpochDay = null)
+                                        )
+                                        scope.launch(Dispatchers.IO) { dao.updateTask(reactivated) }
+                                        // Let the user pick a new repeat schedule right away.
+                                        editingTask = reactivated
+                                        showTaskDialog = true
+                                    }) {
+                                        Icon(Icons.Default.Unarchive, contentDescription = null)
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("Reactivate")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showDatePicker) {
+        HcDatePickerDialog(
+            initial = selectedDate,
+            onDismiss = { showDatePicker = false },
+            onPick = {
+                selectedDate = it
+                showDatePicker = false
+            }
+        )
+    }
+
+    pendingImport?.let { data ->
+        AlertDialog(
+            onDismissRequest = { pendingImport = null },
+            title = { Text("Import backup") },
+            text = {
+                Text(
+                    "The file contains ${data.rooms.size} rooms, ${data.groups.size} groups and " +
+                        "${data.tasks.size} tasks.\n\nReplace deletes all current data first. " +
+                        "Merge adds the imported items to what you already have."
+                )
+            },
+            confirmButton = {
+                Button(onClick = {
+                    applyImport(data, replace = true)
+                    pendingImport = null
+                }) { Text("Replace") }
+            },
+            dismissButton = {
+                Row {
+                    TextButton(onClick = {
+                        applyImport(data, replace = false)
+                        pendingImport = null
+                    }) { Text("Merge") }
+                    TextButton(onClick = { pendingImport = null }) { Text("Cancel") }
+                }
+            }
+        )
+    }
+
+    roomToDelete?.let { room ->
+        AlertDialog(
+            onDismissRequest = { roomToDelete = null },
+            title = { Text("Remove ${room.name}?") },
+            text = { Text("Its tasks are kept and move to the house in general.") },
+            confirmButton = {
+                Button(onClick = {
+                    scope.launch(Dispatchers.IO) {
+                        dao.deleteRoom(room)
+                        RoomPhotos.deleteUnused(context, dao.getAllRoomsOnce())
+                    }
+                    roomToDelete = null
+                }) { Text("Remove") }
+            },
+            dismissButton = { TextButton(onClick = { roomToDelete = null }) { Text("Cancel") } }
+        )
+    }
+
+    taskToDelete?.let { task ->
+        AlertDialog(
+            onDismissRequest = { taskToDelete = null },
+            title = { Text("Delete \"${task.name}\"?") },
+            text = { Text("The task and its history will be removed permanently.") },
+            confirmButton = {
+                Button(onClick = {
+                    scope.launch(Dispatchers.IO) { dao.deleteTask(task) }
+                    taskToDelete = null
+                }) { Text("Delete") }
+            },
+            dismissButton = { TextButton(onClick = { taskToDelete = null }) { Text("Cancel") } }
+        )
+    }
+
+    if (showRoomDialog) {
+        RoomEditorDialog(
+            initial = editingRoom,
+            onDismiss = {
+                showRoomDialog = false
+                editingRoom = null
+            },
+            onSave = { room ->
+                scope.launch(Dispatchers.IO) {
+                    if (room.id == 0L) dao.insertRoom(room) else dao.updateRoom(room)
+                    RoomPhotos.deleteUnused(context, dao.getAllRoomsOnce())
+                }
+                showRoomDialog = false
+                editingRoom = null
+            }
+        )
+    }
+
+    if (showGroupDialog) {
+        GroupsManagerDialog(
+            groups = groups,
+            onAdd = { name -> scope.launch(Dispatchers.IO) { dao.insertGroup(TaskGroupEntity(name = name)) } },
+            onDelete = { group -> scope.launch(Dispatchers.IO) { dao.deleteGroup(group) } },
+            onDismiss = { showGroupDialog = false }
+        )
+    }
+
+    movingTask?.let { task ->
+        MoveTaskDialog(
+            task = task,
+            rooms = rooms,
+            groups = groups,
+            onDismiss = { movingTask = null },
+            onSave = { roomId, groupId ->
+                scope.launch(Dispatchers.IO) { dao.updateTask(task.copy(roomId = roomId, groupId = groupId)) }
+                movingTask = null
+            }
+        )
+    }
+
+    if (showVacationDialog) {
+        VacationAndGlobalTimeDialog(
+            current = vacation,
+            onDismiss = { showVacationDialog = false },
+            onSave = { updated ->
+                persistVacation(updated)
+                showVacationDialog = false
+            }
+        )
+    }
+
+    if (showTaskDialog) {
+        TaskEditorDialog(
+            initial = editingTask,
+            defaultDueDate = selectedDate,
+            globalHour = vacation.globalReminderHour,
+            globalMinute = vacation.globalReminderMinute,
+            rooms = rooms,
+            groups = groups,
+            onDismiss = { showTaskDialog = false },
+            onSave = { task ->
+                scope.launch(Dispatchers.IO) {
+                    if (task.id == 0L) dao.insertTask(task) else dao.updateTask(task)
+                }
+                showTaskDialog = false
+            },
+            onDelete = { task ->
+                taskToDelete = task
+                showTaskDialog = false
+            }
+        )
+    }
+}
+
+@Composable
+private fun TaskCardFor(
+    task: TaskEntity,
+    roomMap: Map<Long, RoomEntity>,
+    groupMap: Map<Long, TaskGroupEntity>,
+    overdueReference: LocalDate?,
+    dao: HomeCleanDao,
+    scope: CoroutineScope,
+    onEdit: () -> Unit,
+    onMove: () -> Unit
+) {
+    val room = task.roomId?.let { roomMap[it] }
+    TaskRowCard(
+        task = task,
+        room = room,
+        roomName = room?.name ?: "House",
+        groupName = task.groupId?.let { groupMap[it]?.name },
+        overdueLabel = overdueReference?.let { formatOverdueLabel(task.dueDateEpochDay, it) },
+        onDone = {
+            scope.launch(Dispatchers.IO) { dao.updateTask(ScheduleEngine.markTaskDone(task, LocalDate.now())) }
+        },
+        onSkip = {
+            scope.launch(Dispatchers.IO) { dao.updateTask(ScheduleEngine.markTaskSkipped(task, LocalDate.now())) }
+        },
+        onDuplicate = {
+            scope.launch(Dispatchers.IO) { dao.insertTask(ScheduleEngine.duplicateTask(task)) }
+        },
+        onMove = onMove,
+        onEdit = onEdit,
+        onToggleSubtask = { subtaskId, checked ->
+            scope.launch(Dispatchers.IO) {
+                dao.updateTask(
+                    task.copy(
+                        subtasks = task.subtasks.map {
+                            if (it.id == subtaskId) it.copy(isDone = checked) else it
+                        }
+                    )
+                )
+            }
+        }
+    )
+}
+
+@Composable
+private fun TaskRowCard(
+    task: TaskEntity,
+    room: RoomEntity?,
+    roomName: String,
+    groupName: String?,
+    overdueLabel: String?,
+    onDone: () -> Unit,
+    onSkip: () -> Unit,
+    onDuplicate: () -> Unit,
+    onMove: () -> Unit,
+    onEdit: () -> Unit,
+    onToggleSubtask: (String, Boolean) -> Unit
+) {
+    Card(modifier = Modifier.fillMaxWidth().clickable(onClick = onEdit)) {
+        Column(modifier = Modifier.padding(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                RoomIcon(room, 36.dp)
+                Spacer(Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(task.name, fontWeight = FontWeight.Bold)
+                    if (overdueLabel != null) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(top = 2.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Schedule,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                text = overdueLabel,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.error,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                    Text(
+                        text = "Due: ${formatEpochDay(task.dueDateEpochDay)} - $roomName" +
+                            (groupName?.let { " - Group: $it" } ?: "") +
+                            if (task.isMandatory) " - Mandatory" else " - Optional",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    if (task.note.isNotBlank()) {
+                        Text(
+                            text = task.note,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2
+                        )
+                    }
+                }
+            }
+            task.subtasks.forEach { sub ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(
+                        checked = sub.isDone,
+                        onCheckedChange = { checked -> onToggleSubtask(sub.id, checked) }
+                    )
+                    Text(sub.title, style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                IconButton(onClick = onDone) { Icon(Icons.Default.Check, contentDescription = "Done") }
+                IconButton(onClick = onSkip) { Icon(Icons.Default.SkipNext, contentDescription = "Skip") }
+                IconButton(onClick = onDuplicate) { Icon(Icons.Default.ContentCopy, contentDescription = "Duplicate") }
+                IconButton(onClick = onMove) { Icon(Icons.Default.SwapHoriz, contentDescription = "Move to room or group") }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun RoomEditorDialog(
+    initial: RoomEntity?,
+    onDismiss: () -> Unit,
+    onSave: (RoomEntity) -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var selectedPreset by remember {
+        mutableStateOf<String?>(
+            if (initial == null) DEFAULT_ROOM_NAMES.first()
+            else initial.name.takeIf { it in DEFAULT_ROOM_NAMES }
+        )
+    }
+    var customName by remember {
+        mutableStateOf(initial?.name?.takeIf { it !in DEFAULT_ROOM_NAMES } ?: "")
+    }
+    var selectedIconKey by remember {
+        mutableStateOf(initial?.predefinedIconKey ?: suggestIconKey(DEFAULT_ROOM_NAMES.first()))
+    }
+    var photoPath by remember { mutableStateOf(initial?.galleryPhotoUri) }
+
+    val galleryLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia()
+    ) { uri: Uri? ->
+        uri?.let {
+            scope.launch(Dispatchers.IO) {
+                RoomPhotos.savePicked(context, it)?.let { path -> photoPath = path }
+            }
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (initial == null) "New room" else "Edit room") },
+        text = {
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                item {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        RoomIcon(
+                            RoomEntity(name = "", predefinedIconKey = selectedIconKey, galleryPhotoUri = photoPath),
+                            56.dp
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Text(
+                            text = customName.trim().ifBlank { selectedPreset ?: "Room" },
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                    }
+                }
+                item {
+                    Text("Typical rooms:", fontWeight = FontWeight.SemiBold)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        DEFAULT_ROOM_NAMES.forEach { preset ->
+                            FilterChip(
+                                selected = selectedPreset == preset && customName.isBlank(),
+                                onClick = {
+                                    selectedPreset = preset
+                                    customName = ""
+                                    if (photoPath == null) selectedIconKey = suggestIconKey(preset)
+                                },
+                                label = { Text(preset) }
+                            )
+                        }
+                    }
+                    OutlinedTextField(
+                        value = customName,
+                        onValueChange = { customName = it },
+                        label = { Text("Or custom room name") },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                item {
+                    HorizontalDivider()
+                    Text("Icon:", fontWeight = FontWeight.SemiBold)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        PREDEFINED_ROOM_ICONS.forEach { (key, label) ->
+                            FilterChip(
+                                selected = selectedIconKey == key && photoPath == null,
+                                onClick = {
+                                    selectedIconKey = key
+                                    photoPath = null
+                                },
+                                leadingIcon = {
+                                    Icon(roomIconVector(key), contentDescription = null, modifier = Modifier.size(18.dp))
+                                },
+                                label = { Text(label) }
+                            )
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = {
+                            galleryLauncher.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        }) {
+                            Text(if (photoPath != null) "Change picture" else "Pick from gallery")
+                        }
+                        if (photoPath != null) {
+                            TextButton(onClick = { photoPath = null }) { Text("Remove picture") }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(onClick = {
+                val finalName = customName.trim().ifBlank { selectedPreset ?: "Room" }
+                onSave(
+                    RoomEntity(
+                        id = initial?.id ?: 0L,
+                        name = finalName,
+                        predefinedIconKey = selectedIconKey,
+                        galleryPhotoUri = photoPath
+                    )
+                )
+            }) { Text("Save") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
+}
+
+@Composable
+private fun GroupsManagerDialog(
+    groups: List<TaskGroupEntity>,
+    onAdd: (String) -> Unit,
+    onDelete: (TaskGroupEntity) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var newName by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Task groups") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(
+                        value = newName,
+                        onValueChange = { newName = it },
+                        label = { Text("New group") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(onClick = {
+                        if (newName.isNotBlank()) {
+                            onAdd(newName.trim())
+                            newName = ""
+                        }
+                    }) { Text("Add") }
+                }
+                LazyColumn(modifier = Modifier.heightIn(max = 280.dp)) {
+                    items(groups, key = { it.id }) { group ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(group.name)
+                            IconButton(onClick = { onDelete(group) }) {
+                                Icon(Icons.Default.Delete, contentDescription = "Delete group")
+                            }
+                        }
+                    }
+                }
+                if (groups.isNotEmpty()) {
+                    Text(
+                        "Deleting a group keeps its tasks.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } }
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun MoveTaskDialog(
+    task: TaskEntity,
+    rooms: List<RoomEntity>,
+    groups: List<TaskGroupEntity>,
+    onDismiss: () -> Unit,
+    onSave: (Long?, Long?) -> Unit
+) {
+    var roomId by remember { mutableStateOf(task.roomId) }
+    var groupId by remember { mutableStateOf(task.groupId) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Move \"${task.name}\"") },
+        text = {
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                item {
+                    Text("Room:", fontWeight = FontWeight.SemiBold)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FilterChip(selected = roomId == null, onClick = { roomId = null }, label = { Text("House") })
+                        rooms.forEach { room ->
+                            FilterChip(
+                                selected = roomId == room.id,
+                                onClick = { roomId = room.id },
+                                label = { Text(room.name) }
+                            )
+                        }
+                    }
+                }
+                item {
+                    Text("Group:", fontWeight = FontWeight.SemiBold)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FilterChip(selected = groupId == null, onClick = { groupId = null }, label = { Text("None") })
+                        groups.forEach { group ->
+                            FilterChip(
+                                selected = groupId == group.id,
+                                onClick = { groupId = group.id },
+                                label = { Text(group.name) }
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { Button(onClick = { onSave(roomId, groupId) }) { Text("Move") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
+}
+
+@Composable
+private fun VacationAndGlobalTimeDialog(
+    current: VacationSettings,
+    onDismiss: () -> Unit,
+    onSave: (VacationSettings) -> Unit
+) {
+    val today = LocalDate.now()
+    var enabled by remember { mutableStateOf(current.enabled) }
+    var start by remember { mutableStateOf(current.startEpochDay?.let(LocalDate::ofEpochDay) ?: today) }
+    var end by remember {
+        mutableStateOf(current.endEpochDay?.let(LocalDate::ofEpochDay) ?: today.plusDays(6))
+    }
+    var hour by remember { mutableIntStateOf(current.globalReminderHour) }
+    var minute by remember { mutableIntStateOf(current.globalReminderMinute) }
+    var pickStart by remember { mutableStateOf(false) }
+    var pickEnd by remember { mutableStateOf(false) }
+    var pickTime by remember { mutableStateOf(false) }
+    val invalid = end.isBefore(start)
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Vacation mode & daily reminder") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Switch(checked = enabled, onCheckedChange = { enabled = it })
+                    Spacer(Modifier.width(8.dp))
+                    Text("Vacation mode")
+                }
+                Text(
+                    "No notifications. Optional tasks are skipped, mandatory ones move to the day after the vacation.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { pickStart = true }) { Text("From $start") }
+                    OutlinedButton(onClick = { pickEnd = true }) { Text("To $end") }
+                }
+                if (invalid) {
+                    Text("The end date must not be before the start date.", color = MaterialTheme.colorScheme.error)
+                }
+                HorizontalDivider()
+                Text("Daily reminder time for tasks that use the shared time:")
+                OutlinedButton(onClick = { pickTime = true }) { Text(formatTime(hour, minute)) }
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = !invalid,
+                onClick = {
+                    onSave(
+                        current.copy(
+                            enabled = enabled,
+                            startEpochDay = start.toEpochDay(),
+                            endEpochDay = end.toEpochDay(),
+                            globalReminderHour = hour,
+                            globalReminderMinute = minute
+                        )
+                    )
+                }
+            ) { Text("Save") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
+
+    if (pickStart) {
+        HcDatePickerDialog(
+            initial = start,
+            onDismiss = { pickStart = false },
+            onPick = {
+                start = it
+                if (end.isBefore(it)) end = it
+                pickStart = false
+            }
+        )
+    }
+    if (pickEnd) {
+        HcDatePickerDialog(
+            initial = end,
+            onDismiss = { pickEnd = false },
+            onPick = {
+                end = it
+                pickEnd = false
+            }
+        )
+    }
+    if (pickTime) {
+        HcTimePickerDialog(
+            hour = hour,
+            minute = minute,
+            onDismiss = { pickTime = false },
+            onPick = { h, m ->
+                hour = h
+                minute = m
+                pickTime = false
+            }
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TaskEditorDialog(
+    initial: TaskEntity?,
+    defaultDueDate: LocalDate,
+    globalHour: Int,
+    globalMinute: Int,
+    rooms: List<RoomEntity>,
+    groups: List<TaskGroupEntity>,
+    onDismiss: () -> Unit,
+    onSave: (TaskEntity) -> Unit,
+    onDelete: (TaskEntity) -> Unit
+) {
+    var name by remember { mutableStateOf(initial?.name ?: "") }
+    var note by remember { mutableStateOf(initial?.note ?: "") }
+    var dueDate by remember {
+        mutableStateOf(initial?.dueDateEpochDay?.let(LocalDate::ofEpochDay) ?: defaultDueDate)
+    }
+    var selectedRoomId by remember { mutableStateOf(initial?.roomId) }
+    var selectedGroupId by remember { mutableStateOf(initial?.groupId) }
+    var isMandatory by remember { mutableStateOf(initial?.isMandatory ?: true) }
+    var planningRule by remember { mutableStateOf(initial?.planningRule ?: PlanningRule.FIXED_SCHEDULE) }
+    var repeatConfig by remember {
+        mutableStateOf(
+            (initial?.repeatConfig ?: RepeatConfig()).let {
+                // A task that was archived for being delayed has the manual schedule: let the user choose again.
+                if (it.type == RepeatType.MANUAL) it.copy(type = RepeatType.NEVER) else it
+            }
+        )
+    }
+    var reminderConfig by remember {
+        mutableStateOf(initial?.reminder ?: ReminderConfig(hour = globalHour, minute = globalMinute))
+    }
+    var subtasks by remember { mutableStateOf(initial?.subtasks ?: emptyList()) }
+    var newSubtaskTitle by remember { mutableStateOf("") }
+    var pickDate by remember { mutableStateOf(false) }
+    var pickTime by remember { mutableStateOf(false) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (initial == null) "New task" else "Edit task") },
+        text = {
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                item {
+                    OutlinedTextField(
+                        value = name,
+                        onValueChange = { name = it },
+                        label = { Text("Task name") },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = note,
+                        onValueChange = { note = it },
+                        label = { Text("Note") },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedButton(onClick = { pickDate = true }) { Text("Due date: $dueDate") }
+                }
+
+                item {
+                    Text("Assigned to:", fontWeight = FontWeight.SemiBold)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FilterChip(
+                            selected = selectedRoomId == null,
+                            onClick = { selectedRoomId = null },
+                            label = { Text("House") }
+                        )
+                        rooms.forEach { room ->
+                            FilterChip(
+                                selected = selectedRoomId == room.id,
+                                onClick = { selectedRoomId = room.id },
+                                label = { Text(room.name) }
+                            )
+                        }
+                    }
+                }
+
+                item {
+                    Text("Task group (optional):", fontWeight = FontWeight.SemiBold)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FilterChip(
+                            selected = selectedGroupId == null,
+                            onClick = { selectedGroupId = null },
+                            label = { Text("None") }
+                        )
+                        groups.forEach { grp ->
+                            FilterChip(
+                                selected = selectedGroupId == grp.id,
+                                onClick = { selectedGroupId = grp.id },
+                                label = { Text(grp.name) }
+                            )
+                        }
+                    }
+                }
+
+                item {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = isMandatory, onCheckedChange = { isMandatory = it })
+                        Text("Mandatory task")
+                    }
+                    if (!isMandatory) {
+                        Text(
+                            "Optional tasks are skipped and rescheduled if not done within 3 days.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Text("If the task is done late:", fontWeight = FontWeight.SemiBold)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(
+                            selected = planningRule == PlanningRule.FIXED_SCHEDULE,
+                            onClick = { planningRule = PlanningRule.FIXED_SCHEDULE }
+                        )
+                        Text("Keep the planned schedule")
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(
+                            selected = planningRule == PlanningRule.SHIFT_FROM_COMPLETION,
+                            onClick = { planningRule = PlanningRule.SHIFT_FROM_COMPLETION }
+                        )
+                        Text("Shift by the delay")
+                    }
+                }
+
+                item {
+                    HorizontalDivider()
+                    Text("Repeat schedule:", fontWeight = FontWeight.SemiBold)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        RepeatType.entries.filter { it != RepeatType.MANUAL }.forEach { type ->
+                            FilterChip(
+                                selected = repeatConfig.type == type,
+                                onClick = { repeatConfig = repeatConfig.copy(type = type) },
+                                label = { Text(type.label()) }
+                            )
+                        }
+                    }
+                    if (repeatConfig.type == RepeatType.CUSTOM) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Every ${repeatConfig.customInterval}")
+                            TextButton(onClick = {
+                                repeatConfig = repeatConfig.copy(
+                                    customInterval = (repeatConfig.customInterval - 1).coerceAtLeast(1)
+                                )
+                            }) { Text("-") }
+                            TextButton(onClick = {
+                                repeatConfig = repeatConfig.copy(customInterval = repeatConfig.customInterval + 1)
+                            }) { Text("+") }
+                        }
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            CustomUnit.entries.forEach { unit ->
+                                FilterChip(
+                                    selected = repeatConfig.customUnit == unit,
+                                    onClick = { repeatConfig = repeatConfig.copy(customUnit = unit) },
+                                    label = { Text(unit.name.lowercase().replaceFirstChar(Char::uppercase)) }
+                                )
+                            }
+                        }
+                        if (repeatConfig.customUnit == CustomUnit.WEEKS) {
+                            Text("On weekdays (optional):", style = MaterialTheme.typography.bodySmall)
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                DayOfWeek.entries.forEach { dow ->
+                                    val active = repeatConfig.weekDays.contains(dow)
+                                    FilterChip(
+                                        selected = active,
+                                        onClick = {
+                                            val updated = if (active) repeatConfig.weekDays - dow else repeatConfig.weekDays + dow
+                                            repeatConfig = repeatConfig.copy(weekDays = updated)
+                                        },
+                                        label = { Text(dow.getDisplayName(TextStyle.SHORT, Locale.getDefault())) }
+                                    )
+                                }
+                            }
+                        }
+                        if (repeatConfig.customUnit == CustomUnit.MONTHS) {
+                            Text("On dates (optional):", style = MaterialTheme.typography.bodySmall)
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                (1..31).forEach { dayNum ->
+                                    val active = repeatConfig.monthDates.contains(dayNum)
+                                    FilterChip(
+                                        selected = active,
+                                        onClick = {
+                                            val updated = if (active) repeatConfig.monthDates - dayNum else repeatConfig.monthDates + dayNum
+                                            repeatConfig = repeatConfig.copy(monthDates = updated)
+                                        },
+                                        label = { Text("$dayNum") }
+                                    )
+                                }
+                            }
+                        }
+                        if (repeatConfig.customUnit == CustomUnit.YEARS) {
+                            Text("In months (optional):", style = MaterialTheme.typography.bodySmall)
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                (1..12).forEach { m ->
+                                    val active = repeatConfig.yearMonths.contains(m)
+                                    FilterChip(
+                                        selected = active,
+                                        onClick = {
+                                            val updated = if (active) repeatConfig.yearMonths - m else repeatConfig.yearMonths + m
+                                            repeatConfig = repeatConfig.copy(yearMonths = updated)
+                                        },
+                                        label = { Text(Month.of(m).getDisplayName(TextStyle.SHORT, Locale.getDefault())) }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                item {
+                    HorizontalDivider()
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Switch(
+                            checked = reminderConfig.enabled,
+                            onCheckedChange = { reminderConfig = reminderConfig.copy(enabled = it) }
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text("Reminder", fontWeight = FontWeight.SemiBold)
+                    }
+                    if (reminderConfig.enabled) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(
+                                checked = !reminderConfig.useGlobalDailyTime,
+                                onCheckedChange = { individual ->
+                                    reminderConfig = reminderConfig.copy(useGlobalDailyTime = !individual)
+                                }
+                            )
+                            Text("Individual time")
+                            if (!reminderConfig.useGlobalDailyTime) {
+                                Spacer(Modifier.width(8.dp))
+                                OutlinedButton(onClick = { pickTime = true }) {
+                                    Text(formatTime(reminderConfig.hour, reminderConfig.minute))
+                                }
+                            }
+                        }
+                        if (reminderConfig.useGlobalDailyTime) {
+                            Text(
+                                "Shared daily time: ${formatTime(globalHour, globalMinute)} (one notification for all of today's tasks)",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            RadioButton(
+                                selected = reminderConfig.mode == ReminderMode.DUE_DATE_ONLY,
+                                onClick = { reminderConfig = reminderConfig.copy(mode = ReminderMode.DUE_DATE_ONLY) }
+                            )
+                            Text("Only on the due date")
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            RadioButton(
+                                selected = reminderConfig.mode == ReminderMode.UNTIL_DONE_MAX_TIMES,
+                                onClick = { reminderConfig = reminderConfig.copy(mode = ReminderMode.UNTIL_DONE_MAX_TIMES) }
+                            )
+                            Text("Daily until done")
+                        }
+                        if (reminderConfig.mode == ReminderMode.UNTIL_DONE_MAX_TIMES) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("At most ${reminderConfig.maxReminders} times")
+                                TextButton(onClick = {
+                                    reminderConfig = reminderConfig.copy(
+                                        maxReminders = (reminderConfig.maxReminders - 1).coerceAtLeast(1)
+                                    )
+                                }) { Text("-") }
+                                TextButton(onClick = {
+                                    reminderConfig = reminderConfig.copy(
+                                        maxReminders = (reminderConfig.maxReminders + 1).coerceAtMost(30)
+                                    )
+                                }) { Text("+") }
+                            }
+                        }
+                    }
+                }
+
+                item {
+                    HorizontalDivider()
+                    Text("Subtasks:", fontWeight = FontWeight.SemiBold)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedTextField(
+                            value = newSubtaskTitle,
+                            onValueChange = { newSubtaskTitle = it },
+                            label = { Text("Add subtask") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        TextButton(onClick = {
+                            if (newSubtaskTitle.isNotBlank()) {
+                                subtasks = subtasks + SubtaskItem(UUID.randomUUID().toString(), newSubtaskTitle.trim())
+                                newSubtaskTitle = ""
+                            }
+                        }) { Text("Add") }
+                    }
+                    subtasks.forEach { sub ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(
+                                checked = sub.isDone,
+                                onCheckedChange = { checked ->
+                                    subtasks = subtasks.map { if (it.id == sub.id) it.copy(isDone = checked) else it }
+                                }
+                            )
+                            Text(sub.title, modifier = Modifier.weight(1f))
+                            IconButton(onClick = { subtasks = subtasks.filter { it.id != sub.id } }) {
+                                Icon(Icons.Default.Close, contentDescription = "Remove subtask")
+                            }
+                        }
+                    }
+                }
+
+                if (initial != null && initial.id != 0L) {
+                    item {
+                        HorizontalDivider()
+                        TextButton(onClick = { onDelete(initial) }) {
+                            Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error)
+                            Spacer(Modifier.width(6.dp))
+                            Text("Delete task", color = MaterialTheme.colorScheme.error)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(onClick = {
+                if (name.isNotBlank()) {
+                    val dueChanged = initial != null && initial.dueDateEpochDay != dueDate.toEpochDay()
+                    onSave(
+                        TaskEntity(
+                            id = initial?.id ?: 0L,
+                            name = name.trim(),
+                            note = note.trim(),
+                            dueDateEpochDay = dueDate.toEpochDay(),
+                            reminder = if (dueChanged) {
+                                reminderConfig.copy(remindersSentCount = 0, lastReminderEpochDay = null)
+                            } else {
+                                reminderConfig
+                            },
+                            roomId = selectedRoomId,
+                            groupId = selectedGroupId,
+                            subtasks = subtasks,
+                            repeatConfig = repeatConfig,
+                            isMandatory = isMandatory,
+                            planningRule = planningRule,
+                            isArchived = initial?.isArchived ?: false,
+                            executionCount = initial?.executionCount ?: 0,
+                            lastExecutionEpochDay = initial?.lastExecutionEpochDay
+                        )
+                    )
+                }
+            }) { Text("Save") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
+
+    if (pickDate) {
+        HcDatePickerDialog(
+            initial = dueDate,
+            onDismiss = { pickDate = false },
+            onPick = {
+                dueDate = it
+                pickDate = false
+            }
+        )
+    }
+    if (pickTime) {
+        HcTimePickerDialog(
+            hour = reminderConfig.hour,
+            minute = reminderConfig.minute,
+            onDismiss = { pickTime = false },
+            onPick = { h, m ->
+                reminderConfig = reminderConfig.copy(hour = h, minute = m)
+                pickTime = false
+            }
+        )
+    }
+}
