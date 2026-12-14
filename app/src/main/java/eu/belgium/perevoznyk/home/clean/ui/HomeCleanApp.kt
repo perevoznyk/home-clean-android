@@ -3,6 +3,7 @@ package eu.belgium.perevoznyk.home.clean.ui
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -45,6 +46,8 @@ import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.Sort
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.FilledTonalIconButton
@@ -94,6 +97,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -274,13 +278,33 @@ fun HomeCleanScreen() {
         activeTasks.groupingBy { it.roomId }.eachCount()
     }
 
+    // Tabs: 0 Schedule, 1 Tasks, 6 More (menu); 2 Rooms, 5 Groups, 3 History, 4 Archive open from More.
+    val inMoreSection = selectedTab in 2..6 && selectedTab != 6
+    BackHandler(enabled = inMoreSection) { selectedTab = 6 }
+    BackHandler(enabled = selectedTab == 6) { selectedTab = 0 }
+    val screenTitle = when (selectedTab) {
+        2 -> "Rooms"
+        3 -> "History"
+        4 -> "Archive"
+        5 -> "Groups"
+        6 -> "More"
+        else -> "HomeClean"
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
+                navigationIcon = {
+                    if (inMoreSection) {
+                        IconButton(onClick = { selectedTab = 6 }) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        }
+                    }
+                },
                 title = {
                     Row(verticalAlignment = Alignment.Bottom) {
-                        Text("HomeClean", maxLines = 1, softWrap = false)
-                        if (versionName.isNotEmpty()) {
+                        Text(screenTitle, maxLines = 1, softWrap = false)
+                        if (versionName.isNotEmpty() && selectedTab <= 1) {
                             Spacer(Modifier.width(6.dp))
                             Text(
                                 text = "v$versionName",
@@ -332,7 +356,7 @@ fun HomeCleanScreen() {
             )
         },
         floatingActionButton = {
-            FloatingActionButton(
+            if (selectedTab == 0 || selectedTab == 1 || selectedTab == 2 || selectedTab == 5) FloatingActionButton(
                 onClick = {
                     if (selectedTab == 2) {
                         showRoomDialog = true
@@ -364,28 +388,10 @@ fun HomeCleanScreen() {
                     label = { NavLabel("Tasks") }
                 )
                 NavigationBarItem(
-                    selected = selectedTab == 2,
-                    onClick = { selectedTab = 2 },
-                    icon = { Icon(Icons.Default.MeetingRoom, contentDescription = null) },
-                    label = { NavLabel("Rooms") }
-                )
-                NavigationBarItem(
-                    selected = selectedTab == 5,
-                    onClick = { selectedTab = 5 },
-                    icon = { Icon(Icons.Default.Folder, contentDescription = null) },
-                    label = { NavLabel("Groups") }
-                )
-                NavigationBarItem(
-                    selected = selectedTab == 3,
-                    onClick = { selectedTab = 3 },
-                    icon = { Icon(Icons.Default.History, contentDescription = null) },
-                    label = { NavLabel("History") }
-                )
-                NavigationBarItem(
-                    selected = selectedTab == 4,
-                    onClick = { selectedTab = 4 },
-                    icon = { Icon(Icons.Default.Archive, contentDescription = null) },
-                    label = { NavLabel("Archive") }
+                    selected = selectedTab >= 2,
+                    onClick = { selectedTab = 6 },
+                    icon = { Icon(Icons.Default.Apps, contentDescription = null) },
+                    label = { NavLabel("More") }
                 )
             }
         }
@@ -597,6 +603,36 @@ fun HomeCleanScreen() {
                                 }
                             }
                         }
+                    }
+                }
+
+                6 -> {
+                    @Composable
+                    fun MoreEntry(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, subtitle: String, target: Int) {
+                        Card(modifier = Modifier.fillMaxWidth().clickable { selectedTab = target }) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(16.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                Spacer(Modifier.width(16.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(title, fontWeight = FontWeight.Bold)
+                                    Text(
+                                        subtitle,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
+                            }
+                        }
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        MoreEntry(Icons.Default.MeetingRoom, "Rooms", "${rooms.size} rooms - icons and pictures", 2)
+                        MoreEntry(Icons.Default.Folder, "Groups", "${groups.size} groups of tasks", 5)
+                        MoreEntry(Icons.Default.History, "History", "Execution counts and last dates", 3)
+                        MoreEntry(Icons.Default.Archive, "Archive", "${archivedTasks.size} archived tasks", 4)
                     }
                 }
 
@@ -1305,6 +1341,7 @@ private fun TaskEditorDialog(
     onSave: (TaskEntity) -> Unit,
     onDelete: (TaskEntity) -> Unit
 ) {
+    val locale = LocalConfiguration.current.locales[0]
     var name by remember { mutableStateOf(initial?.name ?: "") }
     var note by remember { mutableStateOf(initial?.note ?: "") }
     var dueDate by remember {
@@ -1460,7 +1497,7 @@ private fun TaskEditorDialog(
                                             val updated = if (active) repeatConfig.weekDays - dow else repeatConfig.weekDays + dow
                                             repeatConfig = repeatConfig.copy(weekDays = updated)
                                         },
-                                        label = { Text(dow.getDisplayName(TextStyle.SHORT, Locale.getDefault())) }
+                                        label = { Text(dow.getDisplayName(TextStyle.SHORT, locale)) }
                                     )
                                 }
                             }
@@ -1492,7 +1529,7 @@ private fun TaskEditorDialog(
                                             val updated = if (active) repeatConfig.yearMonths - m else repeatConfig.yearMonths + m
                                             repeatConfig = repeatConfig.copy(yearMonths = updated)
                                         },
-                                        label = { Text(Month.of(m).getDisplayName(TextStyle.SHORT, Locale.getDefault())) }
+                                        label = { Text(Month.of(m).getDisplayName(TextStyle.SHORT, locale)) }
                                     )
                                 }
                             }
