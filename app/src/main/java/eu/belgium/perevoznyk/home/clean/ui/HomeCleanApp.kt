@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -38,6 +39,16 @@ import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Today
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.Sort
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.SwapHoriz
@@ -86,6 +97,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.sp
 import eu.belgium.perevoznyk.home.clean.data.BackupPayload
 import eu.belgium.perevoznyk.home.clean.data.CustomUnit
 import eu.belgium.perevoznyk.home.clean.data.DEFAULT_ROOM_NAMES
@@ -175,8 +188,11 @@ fun HomeCleanScreen() {
     var editingTask by remember { mutableStateOf<TaskEntity?>(null) }
     var showRoomDialog by remember { mutableStateOf(false) }
     var showGroupDialog by remember { mutableStateOf(false) }
+    var editingGroup by remember { mutableStateOf<TaskGroupEntity?>(null) }
+    var groupToDelete by remember { mutableStateOf<TaskGroupEntity?>(null) }
     var showVacationDialog by remember { mutableStateOf(false) }
     var showDatePicker by remember { mutableStateOf(false) }
+    var menuOpen by remember { mutableStateOf(false) }
     var pendingImport by remember { mutableStateOf<BackupPayload?>(null) }
     var movingTask by remember { mutableStateOf<TaskEntity?>(null) }
     var editingRoom by remember { mutableStateOf<RoomEntity?>(null) }
@@ -263,11 +279,13 @@ fun HomeCleanScreen() {
             TopAppBar(
                 title = {
                     Row(verticalAlignment = Alignment.Bottom) {
-                        Text("HomeClean")
+                        Text("HomeClean", maxLines = 1, softWrap = false)
                         if (versionName.isNotEmpty()) {
                             Spacer(Modifier.width(6.dp))
                             Text(
                                 text = "v$versionName",
+                                maxLines = 1,
+                                softWrap = false,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(bottom = 4.dp)
@@ -279,14 +297,36 @@ fun HomeCleanScreen() {
                     IconButton(onClick = { showVacationDialog = true }) {
                         Icon(Icons.Default.BeachAccess, contentDescription = "Vacation & Global Time")
                     }
-                    IconButton(onClick = { exportJsonLauncher.launch("home_clean_backup.json") }) {
-                        Icon(Icons.Default.UploadFile, contentDescription = "Export JSON")
-                    }
-                    IconButton(onClick = { importJsonLauncher.launch(arrayOf("application/json", "*/*")) }) {
-                        Icon(Icons.Default.Download, contentDescription = "Import JSON")
-                    }
-                    IconButton(onClick = { exportPdfLauncher.launch("home_clean_tasks.pdf") }) {
-                        Icon(Icons.Default.PictureAsPdf, contentDescription = "Save PDF")
+                    Box {
+                        IconButton(onClick = { menuOpen = true }) {
+                            Icon(Icons.Default.MoreVert, contentDescription = "More")
+                        }
+                        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                            DropdownMenuItem(
+                                text = { Text("Export JSON") },
+                                leadingIcon = { Icon(Icons.Default.UploadFile, contentDescription = null) },
+                                onClick = {
+                                    menuOpen = false
+                                    exportJsonLauncher.launch("home_clean_backup.json")
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Import JSON") },
+                                leadingIcon = { Icon(Icons.Default.Download, contentDescription = null) },
+                                onClick = {
+                                    menuOpen = false
+                                    importJsonLauncher.launch(arrayOf("application/json", "*/*"))
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Save PDF report") },
+                                leadingIcon = { Icon(Icons.Default.PictureAsPdf, contentDescription = null) },
+                                onClick = {
+                                    menuOpen = false
+                                    exportPdfLauncher.launch("home_clean_tasks.pdf")
+                                }
+                            )
+                        }
                     }
                 }
             )
@@ -296,6 +336,9 @@ fun HomeCleanScreen() {
                 onClick = {
                     if (selectedTab == 2) {
                         showRoomDialog = true
+                    } else if (selectedTab == 5) {
+                        editingGroup = null
+                        showGroupDialog = true
                     } else {
                         editingTask = null
                         showTaskDialog = true
@@ -312,31 +355,37 @@ fun HomeCleanScreen() {
                     selected = selectedTab == 0,
                     onClick = { selectedTab = 0 },
                     icon = { Icon(Icons.Default.CalendarMonth, contentDescription = null) },
-                    label = { Text("Schedule") }
+                    label = { NavLabel("Schedule") }
                 )
                 NavigationBarItem(
                     selected = selectedTab == 1,
                     onClick = { selectedTab = 1 },
                     icon = { Icon(Icons.Default.List, contentDescription = null) },
-                    label = { Text("Tasks") }
+                    label = { NavLabel("Tasks") }
                 )
                 NavigationBarItem(
                     selected = selectedTab == 2,
                     onClick = { selectedTab = 2 },
                     icon = { Icon(Icons.Default.MeetingRoom, contentDescription = null) },
-                    label = { Text("Rooms") }
+                    label = { NavLabel("Rooms") }
+                )
+                NavigationBarItem(
+                    selected = selectedTab == 5,
+                    onClick = { selectedTab = 5 },
+                    icon = { Icon(Icons.Default.Folder, contentDescription = null) },
+                    label = { NavLabel("Groups") }
                 )
                 NavigationBarItem(
                     selected = selectedTab == 3,
                     onClick = { selectedTab = 3 },
                     icon = { Icon(Icons.Default.History, contentDescription = null) },
-                    label = { Text("History") }
+                    label = { NavLabel("History") }
                 )
                 NavigationBarItem(
                     selected = selectedTab == 4,
                     onClick = { selectedTab = 4 },
                     icon = { Icon(Icons.Default.Archive, contentDescription = null) },
-                    label = { Text("Archive") }
+                    label = { NavLabel("Archive") }
                 )
             }
         }
@@ -365,36 +414,44 @@ fun HomeCleanScreen() {
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Button(onClick = { selectedDate = selectedDate.minusDays(1) }) { Text("< Prev") }
-                        TextButton(onClick = { showDatePicker = true }) {
+                        FilledTonalIconButton(onClick = { selectedDate = selectedDate.minusDays(1) }) {
+                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "Previous day")
+                        }
+                        TextButton(
+                            onClick = { showDatePicker = true },
+                            modifier = Modifier.weight(1f)
+                        ) {
                             Text(
-                                text = if (selectedDate == today) "Today ($selectedDate)" else selectedDate.toString(),
-                                fontWeight = FontWeight.Bold
+                                text = if (selectedDate == today) "Today, $selectedDate" else selectedDate.toString(),
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1
                             )
                         }
-                        Button(onClick = { selectedDate = selectedDate.plusDays(1) }) { Text("Next >") }
+                        FilledTonalIconButton(onClick = { selectedDate = selectedDate.plusDays(1) }) {
+                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "Next day")
+                        }
                     }
 
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         FilterChip(
                             selected = false,
                             onClick = { selectedDate = today },
-                            label = { Text("Today") }
+                            label = { Icon(Icons.Default.Today, contentDescription = "Jump to today", modifier = Modifier.size(20.dp)) }
                         )
                         FilterChip(
                             selected = scheduleGroupMode == ScheduleGroupMode.NONE,
                             onClick = { scheduleGroupMode = ScheduleGroupMode.NONE },
-                            label = { Text("Home") }
+                            label = { Icon(Icons.Default.Home, contentDescription = "Plain list", modifier = Modifier.size(20.dp)) }
                         )
                         FilterChip(
                             selected = scheduleGroupMode == ScheduleGroupMode.BY_ROOM,
                             onClick = { scheduleGroupMode = ScheduleGroupMode.BY_ROOM },
-                            label = { Text("By Room") }
+                            label = { Icon(Icons.Default.MeetingRoom, contentDescription = "Group by room", modifier = Modifier.size(20.dp)) }
                         )
                         FilterChip(
                             selected = scheduleGroupMode == ScheduleGroupMode.BY_GROUP,
                             onClick = { scheduleGroupMode = ScheduleGroupMode.BY_GROUP },
-                            label = { Text("By Group") }
+                            label = { Icon(Icons.Default.Folder, contentDescription = "Group by group", modifier = Modifier.size(20.dp)) }
                         )
                     }
 
@@ -446,21 +503,33 @@ fun HomeCleanScreen() {
                 }
 
                 1 -> {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    var sortMenuOpen by remember { mutableStateOf(false) }
+                    fun sortLabel(option: TaskSortOption) = when (option) {
+                        TaskSortOption.DATE -> "Date"
+                        TaskSortOption.ROOM -> "Room"
+                        TaskSortOption.GROUP -> "Group"
+                        TaskSortOption.ALPHABETICAL -> "Alphabetical"
+                    }
+                    Box(modifier = Modifier.padding(vertical = 4.dp)) {
+                        OutlinedButton(onClick = { sortMenuOpen = true }) {
+                            Icon(Icons.AutoMirrored.Filled.Sort, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Sort: ${sortLabel(sortOption)}")
+                        }
+                        DropdownMenu(expanded = sortMenuOpen, onDismissRequest = { sortMenuOpen = false }) {
                             TaskSortOption.entries.forEach { option ->
-                                FilterChip(
-                                    selected = sortOption == option,
-                                    onClick = { sortOption = option },
-                                    label = { Text(option.name.lowercase().replaceFirstChar(Char::uppercase)) }
+                                DropdownMenuItem(
+                                    text = { Text(sortLabel(option)) },
+                                    leadingIcon = {
+                                        if (sortOption == option) Icon(Icons.Default.Check, contentDescription = null)
+                                    },
+                                    onClick = {
+                                        sortOption = option
+                                        sortMenuOpen = false
+                                    }
                                 )
                             }
                         }
-                        TextButton(onClick = { showGroupDialog = true }) { Text("Groups") }
                     }
 
                     val sortedTasks = remember(activeTasks, sortOption, roomMap, groupMap) {
@@ -524,6 +593,52 @@ fun HomeCleanScreen() {
                                     }
                                     IconButton(onClick = { roomToDelete = room }) {
                                         Icon(Icons.Default.Delete, contentDescription = "Remove room")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                5 -> {
+                    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (groups.isEmpty()) {
+                            item(key = "no_groups") {
+                                Text(
+                                    "No groups yet. Tap + to create one, then assign tasks to it when editing or moving a task.",
+                                    modifier = Modifier.padding(16.dp),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        items(groups, key = { "group_${it.id}" }) { group ->
+                            val count = activeTasks.count { it.groupId == group.id }
+                            Card(
+                                modifier = Modifier.fillMaxWidth().clickable {
+                                    editingGroup = group
+                                    showGroupDialog = true
+                                }
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        Icons.Default.Folder,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                    Spacer(Modifier.width(12.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(group.name, fontWeight = FontWeight.Bold)
+                                        Text(
+                                            text = "$count active tasks - tap to rename",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    IconButton(onClick = { groupToDelete = group }) {
+                                        Icon(Icons.Default.Delete, contentDescription = "Delete group")
                                     }
                                 }
                             }
@@ -678,11 +793,36 @@ fun HomeCleanScreen() {
     }
 
     if (showGroupDialog) {
-        GroupsManagerDialog(
-            groups = groups,
-            onAdd = { name -> scope.launch(Dispatchers.IO) { dao.insertGroup(TaskGroupEntity(name = name)) } },
-            onDelete = { group -> scope.launch(Dispatchers.IO) { dao.deleteGroup(group) } },
-            onDismiss = { showGroupDialog = false }
+        GroupEditorDialog(
+            initial = editingGroup,
+            onDismiss = {
+                showGroupDialog = false
+                editingGroup = null
+            },
+            onSave = { name ->
+                val existing = editingGroup
+                scope.launch(Dispatchers.IO) {
+                    if (existing == null) dao.insertGroup(TaskGroupEntity(name = name))
+                    else dao.updateGroup(existing.copy(name = name))
+                }
+                showGroupDialog = false
+                editingGroup = null
+            }
+        )
+    }
+
+    groupToDelete?.let { group ->
+        AlertDialog(
+            onDismissRequest = { groupToDelete = null },
+            title = { Text("Delete group \"${group.name}\"?") },
+            text = { Text("Its tasks are kept and simply have no group.") },
+            confirmButton = {
+                Button(onClick = {
+                    scope.launch(Dispatchers.IO) { dao.deleteGroup(group) }
+                    groupToDelete = null
+                }) { Text("Delete") }
+            },
+            dismissButton = { TextButton(onClick = { groupToDelete = null }) { Text("Cancel") } }
         )
     }
 
@@ -976,57 +1116,31 @@ private fun RoomEditorDialog(
 }
 
 @Composable
-private fun GroupsManagerDialog(
-    groups: List<TaskGroupEntity>,
-    onAdd: (String) -> Unit,
-    onDelete: (TaskGroupEntity) -> Unit,
-    onDismiss: () -> Unit
+private fun GroupEditorDialog(
+    initial: TaskGroupEntity?,
+    onDismiss: () -> Unit,
+    onSave: (String) -> Unit
 ) {
-    var newName by remember { mutableStateOf("") }
+    var name by remember { mutableStateOf(initial?.name ?: "") }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Task groups") },
+        title = { Text(if (initial == null) "New group" else "Rename group") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(
-                        value = newName,
-                        onValueChange = { newName = it },
-                        label = { Text("New group") },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f)
-                    )
-                    TextButton(onClick = {
-                        if (newName.isNotBlank()) {
-                            onAdd(newName.trim())
-                            newName = ""
-                        }
-                    }) { Text("Add") }
-                }
-                LazyColumn(modifier = Modifier.heightIn(max = 280.dp)) {
-                    items(groups, key = { it.id }) { group ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(group.name)
-                            IconButton(onClick = { onDelete(group) }) {
-                                Icon(Icons.Default.Delete, contentDescription = "Delete group")
-                            }
-                        }
-                    }
-                }
-                if (groups.isNotEmpty()) {
-                    Text(
-                        "Deleting a group keeps its tasks.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it },
+                label = { Text("Group name") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } }
+        confirmButton = {
+            Button(
+                enabled = name.isNotBlank(),
+                onClick = { onSave(name.trim()) }
+            ) { Text("Save") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
     )
 }
 
@@ -1549,4 +1663,15 @@ private fun TaskEditorDialog(
             }
         )
     }
+}
+
+@Composable
+private fun NavLabel(text: String) {
+    Text(
+        text = text,
+        fontSize = 10.sp,
+        maxLines = 1,
+        softWrap = false,
+        overflow = TextOverflow.Clip
+    )
 }

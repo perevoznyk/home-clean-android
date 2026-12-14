@@ -45,6 +45,9 @@ interface HomeCleanDao {
     @Delete
     suspend fun deleteGroup(group: TaskGroupEntity)
 
+    @Update
+    suspend fun updateGroup(group: TaskGroupEntity)
+
     @Query("SELECT * FROM tasks WHERE isArchived = 0 ORDER BY dueDateEpochDay ASC, name ASC")
     fun observeActiveTasks(): Flow<List<TaskEntity>>
 
