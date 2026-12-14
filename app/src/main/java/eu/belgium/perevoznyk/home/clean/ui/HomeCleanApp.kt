@@ -248,6 +248,10 @@ fun HomeCleanScreen() {
         }
     }
 
+    val versionName = remember {
+        runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }
+            .getOrNull().orEmpty()
+    }
     val roomMap = remember(rooms) { rooms.associateBy { it.id } }
     val groupMap = remember(groups) { groups.associateBy { it.id } }
     val activeTaskCountByRoom = remember(activeTasks) {
@@ -257,7 +261,20 @@ fun HomeCleanScreen() {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("HomeClean") },
+                title = {
+                    Row(verticalAlignment = Alignment.Bottom) {
+                        Text("HomeClean")
+                        if (versionName.isNotEmpty()) {
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = "v$versionName",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(bottom = 4.dp)
+                            )
+                        }
+                    }
+                },
                 actions = {
                     IconButton(onClick = { showVacationDialog = true }) {
                         Icon(Icons.Default.BeachAccess, contentDescription = "Vacation & Global Time")
@@ -367,7 +384,7 @@ fun HomeCleanScreen() {
                         FilterChip(
                             selected = scheduleGroupMode == ScheduleGroupMode.NONE,
                             onClick = { scheduleGroupMode = ScheduleGroupMode.NONE },
-                            label = { Text("Flat") }
+                            label = { Text("Home") }
                         )
                         FilterChip(
                             selected = scheduleGroupMode == ScheduleGroupMode.BY_ROOM,
