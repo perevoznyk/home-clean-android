@@ -103,6 +103,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.height
+import androidx.compose.material.icons.filled.TableChart
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.ui.graphics.Color
+import eu.belgium.perevoznyk.home.clean.data.DueKind
+import eu.belgium.perevoznyk.home.clean.data.dueInfo
 import eu.belgium.perevoznyk.home.clean.data.BackupPayload
 import eu.belgium.perevoznyk.home.clean.data.CustomUnit
 import eu.belgium.perevoznyk.home.clean.data.DEFAULT_ROOM_NAMES
@@ -123,7 +130,6 @@ import eu.belgium.perevoznyk.home.clean.data.TaskGroupEntity
 import eu.belgium.perevoznyk.home.clean.data.TaskSortOption
 import eu.belgium.perevoznyk.home.clean.data.VacationSettings
 import eu.belgium.perevoznyk.home.clean.data.formatEpochDay
-import eu.belgium.perevoznyk.home.clean.data.formatOverdueLabel
 import eu.belgium.perevoznyk.home.clean.data.formatTime
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -197,6 +203,7 @@ fun HomeCleanScreen() {
     var showVacationDialog by remember { mutableStateOf(false) }
     var showDatePicker by remember { mutableStateOf(false) }
     var menuOpen by remember { mutableStateOf(false) }
+    var showGlobalTimeDialog by remember { mutableStateOf(false) }
     var pendingImport by remember { mutableStateOf<BackupPayload?>(null) }
     var movingTask by remember { mutableStateOf<TaskEntity?>(null) }
     var editingRoom by remember { mutableStateOf<RoomEntity?>(null) }
@@ -251,6 +258,23 @@ fun HomeCleanScreen() {
         }
     }
 
+    val exportCsvLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("text/csv")
+    ) { uri: Uri? ->
+        uri?.let {
+            scope.launch(Dispatchers.IO) {
+                val allTasks = dao.getAllTasksOnce()
+                val res = ExportImportAndPdf.exportTasksCsvToUri(
+                    context, it, allTasks, rooms, groups,
+                    vacation.globalReminderHour, vacation.globalReminderMinute
+                )
+                snackbarHostState.showSnackbar(
+                    if (res.isSuccess) "Saved CSV" else "CSV export failed: ${res.exceptionOrNull()?.message}"
+                )
+            }
+        }
+    }
+
     val exportPdfLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/pdf")
     ) { uri: Uri? ->
@@ -291,9 +315,15 @@ fun HomeCleanScreen() {
         else -> "HomeClean"
     }
 
+    val barColor = MaterialTheme.colorScheme.surfaceContainer
+
     Scaffold(
         topBar = {
             TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = barColor,
+                    scrolledContainerColor = barColor
+                ),
                 navigationIcon = {
                     if (inMoreSection) {
                         IconButton(onClick = { selectedTab = 6 }) {
@@ -343,6 +373,14 @@ fun HomeCleanScreen() {
                                 }
                             )
                             DropdownMenuItem(
+                                text = { Text("Export CSV") },
+                                leadingIcon = { Icon(Icons.Default.TableChart, contentDescription = null) },
+                                onClick = {
+                                    menuOpen = false
+                                    exportCsvLauncher.launch("home_clean_tasks.csv")
+                                }
+                            )
+                            DropdownMenuItem(
                                 text = { Text("Save PDF report") },
                                 leadingIcon = { Icon(Icons.Default.PictureAsPdf, contentDescription = null) },
                                 onClick = {
@@ -374,7 +412,7 @@ fun HomeCleanScreen() {
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
         bottomBar = {
-            NavigationBar {
+            NavigationBar(containerColor = barColor) {
                 NavigationBarItem(
                     selected = selectedTab == 0,
                     onClick = { selectedTab = 0 },
@@ -436,14 +474,16 @@ fun HomeCleanScreen() {
                         FilledTonalIconButton(onClick = { selectedDate = selectedDate.plusDays(1) }) {
                             Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "Next day")
                         }
+                        FilledTonalIconButton(
+                            onClick = { selectedDate = today },
+                            enabled = selectedDate != today
+                        ) {
+                            Icon(Icons.Default.Today, contentDescription = "Jump to today")
+                        }
                     }
+                    Spacer(Modifier.height(14.dp))
 
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        FilterChip(
-                            selected = false,
-                            onClick = { selectedDate = today },
-                            label = { Icon(Icons.Default.Today, contentDescription = "Jump to today", modifier = Modifier.size(20.dp)) }
-                        )
                         FilterChip(
                             selected = scheduleGroupMode == ScheduleGroupMode.NONE,
                             onClick = { scheduleGroupMode = ScheduleGroupMode.NONE },
@@ -479,7 +519,7 @@ fun HomeCleanScreen() {
                         when (scheduleGroupMode) {
                             ScheduleGroupMode.NONE -> {
                                 items(dayTasks, key = { it.id }) { task ->
-                                    TaskCardFor(task = task, roomMap = roomMap, groupMap = groupMap, overdueReference = selectedDate, dao = dao, scope = scope, onEdit = { editingTask = task; showTaskDialog = true }, onMove = { movingTask = task })
+                                    TaskCardFor(task = task, roomMap = roomMap, groupMap = groupMap, dao = dao, scope = scope, onEdit = { editingTask = task; showTaskDialog = true }, onMove = { movingTask = task })
                                 }
                             }
                             ScheduleGroupMode.BY_ROOM -> {
@@ -489,7 +529,7 @@ fun HomeCleanScreen() {
                                         Text(roomLabel, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 6.dp))
                                     }
                                     items(items, key = { it.id }) { task ->
-                                        TaskCardFor(task = task, roomMap = roomMap, groupMap = groupMap, overdueReference = selectedDate, dao = dao, scope = scope, onEdit = { editingTask = task; showTaskDialog = true }, onMove = { movingTask = task })
+                                        TaskCardFor(task = task, roomMap = roomMap, groupMap = groupMap, dao = dao, scope = scope, onEdit = { editingTask = task; showTaskDialog = true }, onMove = { movingTask = task })
                                     }
                                 }
                             }
@@ -500,7 +540,7 @@ fun HomeCleanScreen() {
                                         Text(groupLabel, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 6.dp))
                                     }
                                     items(items, key = { it.id }) { task ->
-                                        TaskCardFor(task = task, roomMap = roomMap, groupMap = groupMap, overdueReference = selectedDate, dao = dao, scope = scope, onEdit = { editingTask = task; showTaskDialog = true }, onMove = { movingTask = task })
+                                        TaskCardFor(task = task, roomMap = roomMap, groupMap = groupMap, dao = dao, scope = scope, onEdit = { editingTask = task; showTaskDialog = true }, onMove = { movingTask = task })
                                     }
                                 }
                             }
@@ -549,7 +589,7 @@ fun HomeCleanScreen() {
 
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(sortedTasks, key = { it.id }) { task ->
-                            TaskCardFor(task = task, roomMap = roomMap, groupMap = groupMap, overdueReference = null, dao = dao, scope = scope, onEdit = { editingTask = task; showTaskDialog = true }, onMove = { movingTask = task })
+                            TaskCardFor(task = task, roomMap = roomMap, groupMap = groupMap, dao = dao, scope = scope, onEdit = { editingTask = task; showTaskDialog = true }, onMove = { movingTask = task })
                         }
                     }
                 }
@@ -608,8 +648,8 @@ fun HomeCleanScreen() {
 
                 6 -> {
                     @Composable
-                    fun MoreEntry(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, subtitle: String, target: Int) {
-                        Card(modifier = Modifier.fillMaxWidth().clickable { selectedTab = target }) {
+                    fun MoreEntry(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, subtitle: String, onClick: () -> Unit) {
+                        Card(modifier = Modifier.fillMaxWidth().clickable(onClick = onClick)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth().padding(16.dp),
                                 verticalAlignment = Alignment.CenterVertically
@@ -628,11 +668,19 @@ fun HomeCleanScreen() {
                             }
                         }
                     }
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        MoreEntry(Icons.Default.MeetingRoom, "Rooms", "${rooms.size} rooms - icons and pictures", 2)
-                        MoreEntry(Icons.Default.Folder, "Groups", "${groups.size} groups of tasks", 5)
-                        MoreEntry(Icons.Default.History, "History", "Execution counts and last dates", 3)
-                        MoreEntry(Icons.Default.Archive, "Archive", "${archivedTasks.size} archived tasks", 4)
+                    Column(
+                        modifier = Modifier.padding(top = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        MoreEntry(Icons.Default.MeetingRoom, "Rooms", "${rooms.size} rooms - icons and pictures") { selectedTab = 2 }
+                        MoreEntry(Icons.Default.Folder, "Groups", "${groups.size} groups of tasks") { selectedTab = 5 }
+                        MoreEntry(Icons.Default.History, "History", "Execution counts and last dates") { selectedTab = 3 }
+                        MoreEntry(Icons.Default.Archive, "Archive", "${archivedTasks.size} archived tasks") { selectedTab = 4 }
+                        MoreEntry(
+                            Icons.Default.Schedule,
+                            "Daily reminder time",
+                            "Shared time for task reminders: ${formatTime(vacation.globalReminderHour, vacation.globalReminderMinute)}"
+                        ) { showGlobalTimeDialog = true }
                     }
                 }
 
@@ -875,6 +923,18 @@ fun HomeCleanScreen() {
         )
     }
 
+    if (showGlobalTimeDialog) {
+        HcTimePickerDialog(
+            hour = vacation.globalReminderHour,
+            minute = vacation.globalReminderMinute,
+            onDismiss = { showGlobalTimeDialog = false },
+            onPick = { h, m ->
+                persistVacation(vacation.copy(globalReminderHour = h, globalReminderMinute = m))
+                showGlobalTimeDialog = false
+            }
+        )
+    }
+
     if (showVacationDialog) {
         VacationAndGlobalTimeDialog(
             current = vacation,
@@ -914,7 +974,6 @@ private fun TaskCardFor(
     task: TaskEntity,
     roomMap: Map<Long, RoomEntity>,
     groupMap: Map<Long, TaskGroupEntity>,
-    overdueReference: LocalDate?,
     dao: HomeCleanDao,
     scope: CoroutineScope,
     onEdit: () -> Unit,
@@ -926,7 +985,6 @@ private fun TaskCardFor(
         room = room,
         roomName = room?.name ?: "House",
         groupName = task.groupId?.let { groupMap[it]?.name },
-        overdueLabel = overdueReference?.let { formatOverdueLabel(task.dueDateEpochDay, it) },
         onDone = {
             scope.launch(Dispatchers.IO) { dao.updateTask(ScheduleEngine.markTaskDone(task, LocalDate.now())) }
         },
@@ -958,7 +1016,6 @@ private fun TaskRowCard(
     room: RoomEntity?,
     roomName: String,
     groupName: String?,
-    overdueLabel: String?,
     onDone: () -> Unit,
     onSkip: () -> Unit,
     onDuplicate: () -> Unit,
@@ -966,43 +1023,37 @@ private fun TaskRowCard(
     onEdit: () -> Unit,
     onToggleSubtask: (String, Boolean) -> Unit
 ) {
+    val dark = isSystemInDarkTheme()
+    val due = dueInfo(task.dueDateEpochDay)
+    val dueColor = when (due.kind) {
+        DueKind.OVERDUE -> MaterialTheme.colorScheme.error
+        DueKind.TODAY -> if (dark) Color(0xFF81C784) else Color(0xFF2E7D32)
+        DueKind.FUTURE -> if (dark) Color(0xFF64B5F6) else Color(0xFF1565C0)
+    }
     Card(modifier = Modifier.fillMaxWidth().clickable(onClick = onEdit)) {
-        Column(modifier = Modifier.padding(12.dp)) {
+        Column(modifier = Modifier.padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                RoomIcon(room, 36.dp)
-                Spacer(Modifier.width(10.dp))
+                RoomIcon(room, 44.dp)
+                Spacer(Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(task.name, fontWeight = FontWeight.Bold)
-                    if (overdueLabel != null) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(top = 2.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Schedule,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.error,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Spacer(Modifier.width(4.dp))
-                            Text(
-                                text = overdueLabel,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.error,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-                    }
+                    Text(task.name, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                     Text(
-                        text = "Due: ${formatEpochDay(task.dueDateEpochDay)} - $roomName" +
+                        text = due.text,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = dueColor
+                    )
+                    Text(
+                        text = roomName +
                             (groupName?.let { " - Group: $it" } ?: "") +
-                            if (task.isMandatory) " - Mandatory" else " - Optional",
-                        style = MaterialTheme.typography.bodySmall
+                            if (task.isMandatory) "" else " - Optional",
+                        fontSize = 15.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     if (task.note.isNotBlank()) {
                         Text(
                             text = task.note,
-                            style = MaterialTheme.typography.bodySmall,
+                            fontSize = 15.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 2
                         )
@@ -1015,7 +1066,7 @@ private fun TaskRowCard(
                         checked = sub.isDone,
                         onCheckedChange = { checked -> onToggleSubtask(sub.id, checked) }
                     )
-                    Text(sub.title, style = MaterialTheme.typography.bodyMedium)
+                    Text(sub.title, fontSize = 16.sp)
                 }
             }
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
@@ -1241,16 +1292,13 @@ private fun VacationAndGlobalTimeDialog(
     var end by remember {
         mutableStateOf(current.endEpochDay?.let(LocalDate::ofEpochDay) ?: today.plusDays(6))
     }
-    var hour by remember { mutableIntStateOf(current.globalReminderHour) }
-    var minute by remember { mutableIntStateOf(current.globalReminderMinute) }
     var pickStart by remember { mutableStateOf(false) }
     var pickEnd by remember { mutableStateOf(false) }
-    var pickTime by remember { mutableStateOf(false) }
     val invalid = end.isBefore(start)
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Vacation mode & daily reminder") },
+        title = { Text("Vacation mode") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1262,16 +1310,15 @@ private fun VacationAndGlobalTimeDialog(
                     "No notifications. Optional tasks are skipped, mandatory ones move to the day after the vacation.",
                     style = MaterialTheme.typography.bodySmall
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { pickStart = true }) { Text("From $start") }
-                    OutlinedButton(onClick = { pickEnd = true }) { Text("To $end") }
+                OutlinedButton(onClick = { pickStart = true }, modifier = Modifier.fillMaxWidth()) {
+                    Text("From: $start")
+                }
+                OutlinedButton(onClick = { pickEnd = true }, modifier = Modifier.fillMaxWidth()) {
+                    Text("To: $end")
                 }
                 if (invalid) {
                     Text("The end date must not be before the start date.", color = MaterialTheme.colorScheme.error)
                 }
-                HorizontalDivider()
-                Text("Daily reminder time for tasks that use the shared time:")
-                OutlinedButton(onClick = { pickTime = true }) { Text(formatTime(hour, minute)) }
             }
         },
         confirmButton = {
@@ -1282,9 +1329,7 @@ private fun VacationAndGlobalTimeDialog(
                         current.copy(
                             enabled = enabled,
                             startEpochDay = start.toEpochDay(),
-                            endEpochDay = end.toEpochDay(),
-                            globalReminderHour = hour,
-                            globalReminderMinute = minute
+                            endEpochDay = end.toEpochDay()
                         )
                     )
                 }
@@ -1311,18 +1356,6 @@ private fun VacationAndGlobalTimeDialog(
             onPick = {
                 end = it
                 pickEnd = false
-            }
-        )
-    }
-    if (pickTime) {
-        HcTimePickerDialog(
-            hour = hour,
-            minute = minute,
-            onDismiss = { pickTime = false },
-            onPick = { h, m ->
-                hour = h
-                minute = m
-                pickTime = false
             }
         )
     }
@@ -1706,7 +1739,7 @@ private fun TaskEditorDialog(
 private fun NavLabel(text: String) {
     Text(
         text = text,
-        fontSize = 10.sp,
+        fontSize = 14.sp,
         maxLines = 1,
         softWrap = false,
         overflow = TextOverflow.Clip

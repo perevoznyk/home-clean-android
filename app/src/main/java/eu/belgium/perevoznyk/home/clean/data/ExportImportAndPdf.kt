@@ -64,6 +64,61 @@ object ExportImportAndPdf {
         }
     }
 
+    // ---------------------------------------------------------------- CSV export
+
+    /** Semicolon separated, UTF-8 with BOM: opens correctly in Excel with European regional settings. */
+    fun exportTasksCsvToUri(
+        context: Context,
+        uri: Uri,
+        tasks: List<TaskEntity>,
+        rooms: List<RoomEntity>,
+        groups: List<TaskGroupEntity>,
+        globalHour: Int,
+        globalMinute: Int
+    ): Result<Unit> = runCatching {
+        val roomMap = rooms.associateBy { it.id }
+        val groupMap = groups.associateBy { it.id }
+
+        fun cell(raw: String): String {
+            // Neutralise spreadsheet formulas.
+            val value = if (raw.isNotEmpty() && raw[0] in "=+-@") "'$raw" else raw
+            val needsQuotes = value.any { it == ';' || it == '"' || it == '\n' || it == '\r' }
+            val escaped = value.replace("\"", "\"\"")
+            return if (needsQuotes) "\"$escaped\"" else escaped
+        }
+
+        val sb = StringBuilder("\uFEFF")
+        sb.append(
+            listOf(
+                "Name", "Note", "Room", "Group", "Due date", "Repeat", "Mandatory", "Planning rule",
+                "Reminder", "Subtasks", "Times done", "Last done", "Archived"
+            ).joinToString(";")
+        ).append("\r\n")
+
+        val sorted = tasks.sortedWith(compareBy({ it.isArchived }, { it.dueDateEpochDay }, { it.name.lowercase() }))
+        for (task in sorted) {
+            val row = listOf(
+                task.name,
+                task.note,
+                task.roomId?.let { roomMap[it]?.name } ?: "House",
+                task.groupId?.let { groupMap[it]?.name } ?: "",
+                formatEpochDay(task.dueDateEpochDay),
+                task.repeatConfig.describe(),
+                if (task.isMandatory) "Yes" else "No",
+                if (task.planningRule == PlanningRule.FIXED_SCHEDULE) "Keep planned schedule" else "Shift by delay",
+                task.reminder.describe(globalHour, globalMinute),
+                task.subtasks.joinToString(" | ") { (if (it.isDone) "[x] " else "[ ] ") + it.title },
+                task.executionCount.toString(),
+                task.lastExecutionEpochDay?.let(::formatEpochDay) ?: "",
+                if (task.isArchived) "Yes" else "No"
+            )
+            sb.append(row.joinToString(";") { cell(it) }).append("\r\n")
+        }
+        context.contentResolver.openOutputStream(uri)?.use { out ->
+            out.write(sb.toString().toByteArray(Charsets.UTF_8))
+        } ?: error("Cannot write CSV stream")
+    }
+
     // ---------------------------------------------------------------- PDF report
 
     private const val PAGE_W = 595

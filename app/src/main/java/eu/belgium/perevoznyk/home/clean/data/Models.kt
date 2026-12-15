@@ -243,3 +243,24 @@ fun ReminderConfig.describe(globalHour: Int, globalMinute: Int): String {
     val modeText = if (mode == ReminderMode.DUE_DATE_ONLY) "on due date" else "until done (max $maxReminders)"
     return "Reminder $time, $modeText"
 }
+
+
+enum class DueKind { OVERDUE, TODAY, FUTURE }
+
+data class DueInfo(val text: String, val kind: DueKind)
+
+private fun plural(n: Long, unit: String): String = if (n == 1L) "1 $unit" else "$n ${unit}s"
+
+/** Approximate, single-unit description: "Due in 3 days", "Due in 2 weeks", "Overdue by 4 months". */
+fun dueInfo(dueEpochDay: Long, today: LocalDate = LocalDate.now()): DueInfo {
+    val days = dueEpochDay - today.toEpochDay()
+    if (days == 0L) return DueInfo("Due today", DueKind.TODAY)
+    val a = kotlin.math.abs(days)
+    val span = when {
+        a < 14 -> plural(a, "day")
+        a < 60 -> plural(Math.round(a / 7.0), "week")
+        a < 730 -> plural(maxOf(2L, Math.round(a / 30.44)), "month")
+        else -> plural(Math.round(a / 365.25), "year")
+    }
+    return if (days > 0) DueInfo("Due in $span", DueKind.FUTURE) else DueInfo("Overdue by $span", DueKind.OVERDUE)
+}
