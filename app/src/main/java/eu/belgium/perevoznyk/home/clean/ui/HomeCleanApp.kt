@@ -104,6 +104,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.height
 import androidx.compose.material.icons.filled.TableChart
 import androidx.compose.material3.TopAppBarDefaults
@@ -483,22 +485,23 @@ fun HomeCleanScreen() {
                     }
                     Spacer(Modifier.height(14.dp))
 
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        FilterChip(
-                            selected = scheduleGroupMode == ScheduleGroupMode.NONE,
-                            onClick = { scheduleGroupMode = ScheduleGroupMode.NONE },
-                            label = { Icon(Icons.Default.Home, contentDescription = "Plain list", modifier = Modifier.size(20.dp)) }
-                        )
-                        FilterChip(
-                            selected = scheduleGroupMode == ScheduleGroupMode.BY_ROOM,
-                            onClick = { scheduleGroupMode = ScheduleGroupMode.BY_ROOM },
-                            label = { Icon(Icons.Default.MeetingRoom, contentDescription = "Group by room", modifier = Modifier.size(20.dp)) }
-                        )
-                        FilterChip(
-                            selected = scheduleGroupMode == ScheduleGroupMode.BY_GROUP,
-                            onClick = { scheduleGroupMode = ScheduleGroupMode.BY_GROUP },
-                            label = { Icon(Icons.Default.Folder, contentDescription = "Group by group", modifier = Modifier.size(20.dp)) }
-                        )
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        listOf(
+                            Triple(ScheduleGroupMode.NONE, Icons.Default.Home, "Home"),
+                            Triple(ScheduleGroupMode.BY_ROOM, Icons.Default.MeetingRoom, "Rooms"),
+                            Triple(ScheduleGroupMode.BY_GROUP, Icons.Default.Folder, "Groups")
+                        ).forEach { (mode, icon, text) ->
+                            FilterChip(
+                                modifier = Modifier.height(44.dp),
+                                selected = scheduleGroupMode == mode,
+                                onClick = { scheduleGroupMode = mode },
+                                leadingIcon = { Icon(icon, contentDescription = null, modifier = Modifier.size(22.dp)) },
+                                label = { Text(text, fontSize = 16.sp, maxLines = 1, softWrap = false) }
+                            )
+                        }
                     }
 
                     val dayTasks = activeTasks.filter {
