@@ -66,6 +66,7 @@ import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -103,6 +104,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.sp
+import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.unit.IntOffset
+import kotlin.math.roundToInt
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.background
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
@@ -504,6 +516,8 @@ fun HomeCleanScreen() {
                         }
                     }
 
+                    Spacer(Modifier.height(14.dp))
+
                     val dayTasks = activeTasks.filter {
                         val due = LocalDate.ofEpochDay(it.dueDateEpochDay)
                         due == selectedDate || (selectedDate == today && due.isBefore(today))
@@ -559,7 +573,7 @@ fun HomeCleanScreen() {
                         TaskSortOption.GROUP -> "Group"
                         TaskSortOption.ALPHABETICAL -> "Alphabetical"
                     }
-                    Box(modifier = Modifier.padding(vertical = 4.dp)) {
+                    Box(modifier = Modifier.padding(top = 4.dp, bottom = 12.dp)) {
                         OutlinedButton(onClick = { sortMenuOpen = true }) {
                             Icon(Icons.AutoMirrored.Filled.Sort, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
@@ -1013,6 +1027,8 @@ private fun TaskCardFor(
     )
 }
 
+private val SWIPE_ACTION_WIDTH = 76.dp
+
 @Composable
 private fun TaskRowCard(
     task: TaskEntity,
@@ -1033,52 +1049,154 @@ private fun TaskRowCard(
         DueKind.TODAY -> if (dark) Color(0xFF81C784) else Color(0xFF2E7D32)
         DueKind.FUTURE -> if (dark) Color(0xFF64B5F6) else Color(0xFF1565C0)
     }
-    Card(modifier = Modifier.fillMaxWidth().clickable(onClick = onEdit)) {
-        Column(modifier = Modifier.padding(14.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                RoomIcon(room, 44.dp)
-                Spacer(Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(task.name, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                    Text(
-                        text = due.text,
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = dueColor
+
+    val shape = MaterialTheme.shapes.medium
+    val cardColor = if (room == null) {
+        MaterialTheme.colorScheme.surfaceVariant
+    } else {
+        // A stable, subtle tint per room (golden-angle hue spread).
+        val hue = ((room.id * 137.5) % 360.0).toFloat()
+        if (dark) Color.hsv(hue, 0.30f, 0.26f) else Color.hsv(hue, 0.14f, 0.97f)
+    }
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    val totalPx = with(density) { (SWIPE_ACTION_WIDTH * 4).toPx() }
+    val offsetX = remember { Animatable(0f) }
+
+    fun close() {
+        scope.launch { offsetX.animateTo(0f) }
+    }
+
+    fun settle() {
+        scope.launch {
+            offsetX.animateTo(if (offsetX.value < -totalPx * 0.4f) -totalPx else 0f)
+        }
+    }
+
+    Box(modifier = Modifier.fillMaxWidth().clip(shape)) {
+        // Actions revealed by swiping the card to the left.
+        Row(
+            modifier = Modifier.matchParentSize(),
+            horizontalArrangement = Arrangement.End
+        ) {
+            SwipeAction(
+                icon = Icons.Default.Check,
+                label = "Done",
+                color = Color(0xFF2E7D32)
+            ) {
+                close()
+                onDone()
+            }
+            SwipeAction(
+                icon = Icons.Default.SkipNext,
+                label = "Skip",
+                color = Color(0xFFEF6C00)
+            ) {
+                close()
+                onSkip()
+            }
+            SwipeAction(
+                icon = Icons.Default.ContentCopy,
+                label = "Copy",
+                color = Color(0xFF1565C0)
+            ) {
+                close()
+                onDuplicate()
+            }
+            SwipeAction(
+                icon = Icons.Default.SwapHoriz,
+                label = "Move",
+                color = Color(0xFF6A1B9A)
+            ) {
+                close()
+                onMove()
+            }
+        }
+
+        Card(
+            shape = shape,
+            colors = CardDefaults.cardColors(containerColor = cardColor),
+            modifier = Modifier
+                .fillMaxWidth()
+                .offset { IntOffset(offsetX.value.roundToInt(), 0) }
+                .pointerInput(totalPx) {
+                    detectHorizontalDragGestures(
+                        onDragEnd = { settle() },
+                        onDragCancel = { settle() },
+                        onHorizontalDrag = { change, dragAmount ->
+                            change.consume()
+                            scope.launch {
+                                offsetX.snapTo((offsetX.value + dragAmount).coerceIn(-totalPx, 0f))
+                            }
+                        }
                     )
-                    Text(
-                        text = roomName +
-                            (groupName?.let { " - Group: $it" } ?: "") +
-                            if (task.isMandatory) "" else " - Optional",
-                        fontSize = 15.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    if (task.note.isNotBlank()) {
+                }
+                .clickable {
+                    if (offsetX.value < -1f) close() else onEdit()
+                }
+        ) {
+            Column(modifier = Modifier.padding(14.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    RoomIcon(room, 44.dp)
+                    Spacer(Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(task.name, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                         Text(
-                            text = task.note,
-                            fontSize = 15.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 2
+                            text = due.text,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = dueColor
                         )
+                        Text(
+                            text = roomName +
+                                (groupName?.let { " - Group: $it" } ?: "") +
+                                if (task.isMandatory) "" else " - Optional",
+                            fontSize = 15.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        if (task.note.isNotBlank()) {
+                            Text(
+                                text = task.note,
+                                fontSize = 15.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2
+                            )
+                        }
+                    }
+                }
+                task.subtasks.forEach { sub ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(
+                            checked = sub.isDone,
+                            onCheckedChange = { checked -> onToggleSubtask(sub.id, checked) }
+                        )
+                        Text(sub.title, fontSize = 16.sp)
                     }
                 }
             }
-            task.subtasks.forEach { sub ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(
-                        checked = sub.isDone,
-                        onCheckedChange = { checked -> onToggleSubtask(sub.id, checked) }
-                    )
-                    Text(sub.title, fontSize = 16.sp)
-                }
-            }
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                IconButton(onClick = onDone) { Icon(Icons.Default.Check, contentDescription = "Done") }
-                IconButton(onClick = onSkip) { Icon(Icons.Default.SkipNext, contentDescription = "Skip") }
-                IconButton(onClick = onDuplicate) { Icon(Icons.Default.ContentCopy, contentDescription = "Duplicate") }
-                IconButton(onClick = onMove) { Icon(Icons.Default.SwapHoriz, contentDescription = "Move to room or group") }
-            }
         }
+    }
+}
+
+@Composable
+private fun SwipeAction(
+    icon: ImageVector,
+    label: String,
+    color: Color,
+    onClick: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .width(SWIPE_ACTION_WIDTH)
+            .fillMaxHeight()
+            .background(color)
+            .clickable(onClick = onClick),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Icon(icon, contentDescription = label, tint = Color.White, modifier = Modifier.size(32.dp))
+        Spacer(Modifier.height(4.dp))
+        Text(label, color = Color.White, fontSize = 13.sp, maxLines = 1, softWrap = false)
     }
 }
 
