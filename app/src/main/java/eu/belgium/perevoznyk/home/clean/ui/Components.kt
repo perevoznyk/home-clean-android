@@ -126,7 +126,7 @@ fun RoomIcon(room: RoomEntity?, size: Dp = 40.dp) {
                 imageVector = roomIconVector(room?.predefinedIconKey ?: "home"),
                 contentDescription = room?.name,
                 tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                modifier = Modifier.size(size * 0.55f)
+                modifier = Modifier.size(if (size < 30.dp) size * 0.72f else size * 0.55f)
             )
         }
     }

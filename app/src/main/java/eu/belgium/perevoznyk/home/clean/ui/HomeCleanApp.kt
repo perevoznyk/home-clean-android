@@ -40,6 +40,7 @@ import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Today
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Folder
@@ -536,7 +537,7 @@ fun HomeCleanScreen() {
                         when (scheduleGroupMode) {
                             ScheduleGroupMode.NONE -> {
                                 items(dayTasks, key = { it.id }) { task ->
-                                    TaskCardFor(task = task, roomMap = roomMap, groupMap = groupMap, dao = dao, scope = scope, onEdit = { editingTask = task; showTaskDialog = true }, onMove = { movingTask = task })
+                                    TaskCardFor(task = task, roomMap = roomMap, groupMap = groupMap, globalHour = vacation.globalReminderHour, globalMinute = vacation.globalReminderMinute, dao = dao, scope = scope, onEdit = { editingTask = task; showTaskDialog = true }, onMove = { movingTask = task })
                                 }
                             }
                             ScheduleGroupMode.BY_ROOM -> {
@@ -546,7 +547,7 @@ fun HomeCleanScreen() {
                                         Text(roomLabel, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 6.dp))
                                     }
                                     items(items, key = { it.id }) { task ->
-                                        TaskCardFor(task = task, roomMap = roomMap, groupMap = groupMap, dao = dao, scope = scope, onEdit = { editingTask = task; showTaskDialog = true }, onMove = { movingTask = task })
+                                        TaskCardFor(task = task, roomMap = roomMap, groupMap = groupMap, globalHour = vacation.globalReminderHour, globalMinute = vacation.globalReminderMinute, dao = dao, scope = scope, onEdit = { editingTask = task; showTaskDialog = true }, onMove = { movingTask = task })
                                     }
                                 }
                             }
@@ -557,7 +558,7 @@ fun HomeCleanScreen() {
                                         Text(groupLabel, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 6.dp))
                                     }
                                     items(items, key = { it.id }) { task ->
-                                        TaskCardFor(task = task, roomMap = roomMap, groupMap = groupMap, dao = dao, scope = scope, onEdit = { editingTask = task; showTaskDialog = true }, onMove = { movingTask = task })
+                                        TaskCardFor(task = task, roomMap = roomMap, groupMap = groupMap, globalHour = vacation.globalReminderHour, globalMinute = vacation.globalReminderMinute, dao = dao, scope = scope, onEdit = { editingTask = task; showTaskDialog = true }, onMove = { movingTask = task })
                                     }
                                 }
                             }
@@ -606,7 +607,7 @@ fun HomeCleanScreen() {
 
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(sortedTasks, key = { it.id }) { task ->
-                            TaskCardFor(task = task, roomMap = roomMap, groupMap = groupMap, dao = dao, scope = scope, onEdit = { editingTask = task; showTaskDialog = true }, onMove = { movingTask = task })
+                            TaskCardFor(task = task, roomMap = roomMap, groupMap = groupMap, globalHour = vacation.globalReminderHour, globalMinute = vacation.globalReminderMinute, dao = dao, scope = scope, onEdit = { editingTask = task; showTaskDialog = true }, onMove = { movingTask = task })
                         }
                     }
                 }
@@ -991,6 +992,8 @@ private fun TaskCardFor(
     task: TaskEntity,
     roomMap: Map<Long, RoomEntity>,
     groupMap: Map<Long, TaskGroupEntity>,
+    globalHour: Int,
+    globalMinute: Int,
     dao: HomeCleanDao,
     scope: CoroutineScope,
     onEdit: () -> Unit,
@@ -1002,6 +1005,10 @@ private fun TaskCardFor(
         room = room,
         roomName = room?.name ?: "House",
         groupName = task.groupId?.let { groupMap[it]?.name },
+        reminderText = if (task.reminder.enabled) {
+            if (task.reminder.useGlobalDailyTime) formatTime(globalHour, globalMinute)
+            else formatTime(task.reminder.hour, task.reminder.minute)
+        } else null,
         onDone = {
             scope.launch(Dispatchers.IO) { dao.updateTask(ScheduleEngine.markTaskDone(task, LocalDate.now())) }
         },
@@ -1035,6 +1042,7 @@ private fun TaskRowCard(
     room: RoomEntity?,
     roomName: String,
     groupName: String?,
+    reminderText: String?,
     onDone: () -> Unit,
     onSkip: () -> Unit,
     onDuplicate: () -> Unit,
@@ -1135,34 +1143,73 @@ private fun TaskRowCard(
                     if (offsetX.value < -1f) close() else onEdit()
                 }
         ) {
-            Column(modifier = Modifier.padding(14.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    RoomIcon(room, 44.dp)
-                    Spacer(Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(task.name, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                Text(
+                    text = task.name,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(4.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            Icons.Default.Schedule,
+                            contentDescription = null,
+                            tint = dueColor,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(5.dp))
                         Text(
                             text = due.text,
                             fontSize = 16.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = dueColor
                         )
-                        Text(
-                            text = roomName +
-                                (groupName?.let { " - Group: $it" } ?: "") +
-                                if (task.isMandatory) "" else " - Optional",
-                            fontSize = 15.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        if (task.note.isNotBlank()) {
+                    }
+                    if (reminderText != null) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                Icons.Default.Notifications,
+                                contentDescription = null,
+                                tint = if (dark) Color(0xFFFFB74D) else Color(0xFF9A6200),
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(4.dp))
                             Text(
-                                text = task.note,
-                                fontSize = 15.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 2
+                                text = reminderText,
+                                fontSize = 16.sp,
+                                color = if (dark) Color(0xFFFFB74D) else Color(0xFF9A6200)
                             )
                         }
                     }
+                }
+                Spacer(Modifier.height(4.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    RoomIcon(room, 22.dp)
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = roomName +
+                            (groupName?.let { " - $it" } ?: "") +
+                            if (task.isMandatory) "" else " - Optional",
+                        fontSize = 15.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                if (task.note.isNotBlank()) {
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = task.note,
+                        fontSize = 14.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
                 task.subtasks.forEach { sub ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
