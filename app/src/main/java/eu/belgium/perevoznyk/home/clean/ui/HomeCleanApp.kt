@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -105,6 +106,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.sp
+import androidx.compose.material3.OutlinedIconButton
+import androidx.compose.material.icons.filled.Repeat
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Surface
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material.icons.filled.EventAvailable
+import java.time.format.DateTimeFormatter
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.input.pointer.pointerInput
@@ -331,6 +343,7 @@ fun HomeCleanScreen() {
     }
 
     val barColor = MaterialTheme.colorScheme.surfaceContainer
+    val locale = LocalConfiguration.current.locales[0]
 
     Scaffold(
         topBar = {
@@ -347,17 +360,21 @@ fun HomeCleanScreen() {
                     }
                 },
                 title = {
-                    Row(verticalAlignment = Alignment.Bottom) {
-                        Text(screenTitle, maxLines = 1, softWrap = false)
-                        if (versionName.isNotEmpty() && selectedTab <= 1) {
-                            Spacer(Modifier.width(6.dp))
+                    Column {
+                        Text(
+                            text = screenTitle,
+                            fontSize = 22.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                        if (versionName.isNotEmpty() && !inMoreSection) {
                             Text(
                                 text = "v$versionName",
+                                fontSize = 12.sp,
                                 maxLines = 1,
                                 softWrap = false,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(bottom = 4.dp)
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
@@ -410,6 +427,8 @@ fun HomeCleanScreen() {
         },
         floatingActionButton = {
             if (selectedTab == 0 || selectedTab == 1 || selectedTab == 2 || selectedTab == 5) FloatingActionButton(
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
                 onClick = {
                     if (selectedTab == 2) {
                         showRoomDialog = true
@@ -453,85 +472,137 @@ fun HomeCleanScreen() {
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
-                .padding(horizontal = 12.dp)
+                .padding(horizontal = 16.dp)
         ) {
             if (vacation.enabled) {
-                Card(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                    Text(
-                        text = "Vacation mode active: ${vacation.startEpochDay?.let(::formatEpochDay) ?: "-"} to ${vacation.endEpochDay?.let(::formatEpochDay) ?: "-"}",
-                        modifier = Modifier.padding(10.dp),
-                        fontWeight = FontWeight.SemiBold
-                    )
+                Card(
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            Icons.Default.BeachAccess,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSecondaryContainer
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Text(
+                            text = "Vacation mode: ${vacation.startEpochDay?.let(::formatEpochDay) ?: "-"} to ${vacation.endEpochDay?.let(::formatEpochDay) ?: "-"}",
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
                 }
             }
 
             when (selectedTab) {
                 0 -> {
                     val today = LocalDate.now()
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                    val dayOffset = selectedDate.toEpochDay() - today.toEpochDay()
+                    val relativeLabel = when {
+                        dayOffset == 0L -> "Today"
+                        dayOffset == 1L -> "Tomorrow"
+                        dayOffset == -1L -> "Yesterday"
+                        dayOffset > 1 -> "In $dayOffset days"
+                        else -> "${-dayOffset} days ago"
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(28.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        modifier = Modifier.fillMaxWidth().padding(top = 12.dp)
                     ) {
-                        FilledTonalIconButton(onClick = { selectedDate = selectedDate.minusDays(1) }) {
-                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "Previous day")
-                        }
-                        TextButton(
-                            onClick = { showDatePicker = true },
-                            modifier = Modifier.weight(1f)
+                        Row(
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(
-                                text = if (selectedDate == today) "Today, $selectedDate" else selectedDate.toString(),
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1
-                            )
-                        }
-                        FilledTonalIconButton(onClick = { selectedDate = selectedDate.plusDays(1) }) {
-                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "Next day")
-                        }
-                        FilledTonalIconButton(
-                            onClick = { selectedDate = today },
-                            enabled = selectedDate != today
-                        ) {
-                            Icon(Icons.Default.Today, contentDescription = "Jump to today")
+                            IconButton(onClick = { selectedDate = selectedDate.minusDays(1) }) {
+                                Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "Previous day")
+                            }
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .clickable { showDatePicker = true }
+                                    .padding(vertical = 6.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Text(
+                                    relativeLabel,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                Text(
+                                    selectedDate.format(DateTimeFormatter.ofPattern("EEE, d MMM yyyy", locale)),
+                                    fontSize = 17.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1
+                                )
+                            }
+                            IconButton(onClick = { selectedDate = selectedDate.plusDays(1) }) {
+                                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "Next day")
+                            }
+                            IconButton(
+                                onClick = { selectedDate = today },
+                                enabled = selectedDate != today
+                            ) {
+                                Icon(Icons.Default.Today, contentDescription = "Jump to today")
+                            }
                         }
                     }
-                    Spacer(Modifier.height(14.dp))
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    val viewModes = listOf(
+                        Triple(ScheduleGroupMode.NONE, Icons.Default.Home, "Home"),
+                        Triple(ScheduleGroupMode.BY_ROOM, Icons.Default.MeetingRoom, "Rooms"),
+                        Triple(ScheduleGroupMode.BY_GROUP, Icons.Default.Folder, "Groups")
+                    )
+                    SingleChoiceSegmentedButtonRow(
+                        modifier = Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 12.dp)
                     ) {
-                        listOf(
-                            Triple(ScheduleGroupMode.NONE, Icons.Default.Home, "Home"),
-                            Triple(ScheduleGroupMode.BY_ROOM, Icons.Default.MeetingRoom, "Rooms"),
-                            Triple(ScheduleGroupMode.BY_GROUP, Icons.Default.Folder, "Groups")
-                        ).forEach { (mode, icon, text) ->
-                            FilterChip(
-                                modifier = Modifier.height(44.dp),
+                        viewModes.forEachIndexed { index, (mode, icon, text) ->
+                            SegmentedButton(
                                 selected = scheduleGroupMode == mode,
                                 onClick = { scheduleGroupMode = mode },
-                                leadingIcon = { Icon(icon, contentDescription = null, modifier = Modifier.size(22.dp)) },
-                                label = { Text(text, fontSize = 16.sp, maxLines = 1, softWrap = false) }
+                                shape = SegmentedButtonDefaults.itemShape(index = index, count = viewModes.size),
+                                icon = {
+                                    Icon(icon, contentDescription = null, modifier = Modifier.size(SegmentedButtonDefaults.IconSize))
+                                },
+                                label = { Text(text, fontSize = 15.sp, maxLines = 1, softWrap = false) }
                             )
                         }
                     }
-
-                    Spacer(Modifier.height(14.dp))
 
                     val dayTasks = activeTasks.filter {
                         val due = LocalDate.ofEpochDay(it.dueDateEpochDay)
                         due == selectedDate || (selectedDate == today && due.isBefore(today))
                     }
 
-                    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LazyColumn(
+                        contentPadding = PaddingValues(bottom = 96.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
                         if (dayTasks.isEmpty()) {
                             item(key = "empty_day") {
-                                Text(
-                                    "Nothing planned for this day.",
-                                    modifier = Modifier.padding(16.dp),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                                Column(
+                                    modifier = Modifier.fillMaxWidth().padding(vertical = 56.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    Icon(
+                                        Icons.Default.EventAvailable,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.outline,
+                                        modifier = Modifier.size(56.dp)
+                                    )
+                                    Spacer(Modifier.height(12.dp))
+                                    Text(
+                                        "Nothing planned for this day",
+                                        fontSize = 17.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
                             }
                         }
                         when (scheduleGroupMode) {
@@ -544,7 +615,7 @@ fun HomeCleanScreen() {
                                 val grouped = dayTasks.groupBy { it.roomId?.let { id -> roomMap[id]?.name } ?: "House" }
                                 grouped.forEach { (roomLabel, items) ->
                                     item(key = "room_$roomLabel") {
-                                        Text(roomLabel, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 6.dp))
+                                        SectionHeader(roomLabel, items.size)
                                     }
                                     items(items, key = { it.id }) { task ->
                                         TaskCardFor(task = task, roomMap = roomMap, groupMap = groupMap, globalHour = vacation.globalReminderHour, globalMinute = vacation.globalReminderMinute, dao = dao, scope = scope, onEdit = { editingTask = task; showTaskDialog = true }, onMove = { movingTask = task })
@@ -555,7 +626,7 @@ fun HomeCleanScreen() {
                                 val grouped = dayTasks.groupBy { it.groupId?.let { id -> groupMap[id]?.name } ?: "Ungrouped" }
                                 grouped.forEach { (groupLabel, items) ->
                                     item(key = "grp_$groupLabel") {
-                                        Text(groupLabel, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 6.dp))
+                                        SectionHeader(groupLabel, items.size)
                                     }
                                     items(items, key = { it.id }) { task ->
                                         TaskCardFor(task = task, roomMap = roomMap, groupMap = groupMap, globalHour = vacation.globalReminderHour, globalMinute = vacation.globalReminderMinute, dao = dao, scope = scope, onEdit = { editingTask = task; showTaskDialog = true }, onMove = { movingTask = task })
@@ -605,7 +676,10 @@ fun HomeCleanScreen() {
                         }
                     }
 
-                    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LazyColumn(
+                        contentPadding = PaddingValues(bottom = 96.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
                         items(sortedTasks, key = { it.id }) { task ->
                             TaskCardFor(task = task, roomMap = roomMap, groupMap = groupMap, globalHour = vacation.globalReminderHour, globalMinute = vacation.globalReminderMinute, dao = dao, scope = scope, onEdit = { editingTask = task; showTaskDialog = true }, onMove = { movingTask = task })
                         }
@@ -613,7 +687,10 @@ fun HomeCleanScreen() {
                 }
 
                 2 -> {
-                    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LazyColumn(
+                        contentPadding = PaddingValues(bottom = 96.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
                         item(key = "house_general") {
                             val houseActiveCount = activeTaskCountByRoom[null] ?: 0
                             Card(modifier = Modifier.fillMaxWidth()) {
@@ -703,7 +780,10 @@ fun HomeCleanScreen() {
                 }
 
                 5 -> {
-                    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LazyColumn(
+                        contentPadding = PaddingValues(bottom = 96.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
                         if (groups.isEmpty()) {
                             item(key = "no_groups") {
                                 Text(
@@ -750,7 +830,10 @@ fun HomeCleanScreen() {
 
                 3 -> {
                     val allHistoryTasks = activeTasks + archivedTasks
-                    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LazyColumn(
+                        contentPadding = PaddingValues(bottom = 96.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
                         items(allHistoryTasks, key = { "hist_${it.id}" }) { task ->
                             Card(modifier = Modifier.fillMaxWidth()) {
                                 Column(modifier = Modifier.padding(12.dp)) {
@@ -764,7 +847,10 @@ fun HomeCleanScreen() {
                 }
 
                 4 -> {
-                    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LazyColumn(
+                        contentPadding = PaddingValues(bottom = 96.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
                         items(archivedTasks, key = { "arch_${it.id}" }) { task ->
                             Card(modifier = Modifier.fillMaxWidth()) {
                                 Row(
@@ -1051,21 +1137,18 @@ private fun TaskRowCard(
     onToggleSubtask: (String, Boolean) -> Unit
 ) {
     val dark = isSystemInDarkTheme()
+    val colors = MaterialTheme.colorScheme
     val due = dueInfo(task.dueDateEpochDay)
     val dueColor = when (due.kind) {
-        DueKind.OVERDUE -> MaterialTheme.colorScheme.error
+        DueKind.OVERDUE -> colors.error
         DueKind.TODAY -> if (dark) Color(0xFF81C784) else Color(0xFF2E7D32)
         DueKind.FUTURE -> if (dark) Color(0xFF64B5F6) else Color(0xFF1565C0)
     }
 
-    val shape = MaterialTheme.shapes.medium
-    val cardColor = if (room == null) {
-        MaterialTheme.colorScheme.surfaceVariant
-    } else {
-        // A stable, subtle tint per room (golden-angle hue spread).
-        val hue = ((room.id * 137.5) % 360.0).toFloat()
-        if (dark) Color.hsv(hue, 0.30f, 0.26f) else Color.hsv(hue, 0.14f, 0.97f)
-    }
+    val shape = RoundedCornerShape(16.dp)
+    val accent = roomAccent(room?.id, colors.primary, dark)
+    val baseColor = if (dark) colors.surfaceContainerLow else colors.surfaceContainerLowest
+    val cardColor = androidx.compose.ui.graphics.lerp(baseColor, accent, if (dark) 0.10f else 0.07f)
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val totalPx = with(density) { (SWIPE_ACTION_WIDTH * 4).toPx() }
@@ -1087,35 +1170,19 @@ private fun TaskRowCard(
             modifier = Modifier.matchParentSize(),
             horizontalArrangement = Arrangement.End
         ) {
-            SwipeAction(
-                icon = Icons.Default.Check,
-                label = "Done",
-                color = Color(0xFF2E7D32)
-            ) {
+            SwipeAction(Icons.Default.Check, "Done", Color(0xFF2E7D32)) {
                 close()
                 onDone()
             }
-            SwipeAction(
-                icon = Icons.Default.SkipNext,
-                label = "Skip",
-                color = Color(0xFFEF6C00)
-            ) {
+            SwipeAction(Icons.Default.SkipNext, "Skip", Color(0xFFEF6C00)) {
                 close()
                 onSkip()
             }
-            SwipeAction(
-                icon = Icons.Default.ContentCopy,
-                label = "Copy",
-                color = Color(0xFF1565C0)
-            ) {
+            SwipeAction(Icons.Default.ContentCopy, "Copy", Color(0xFF1565C0)) {
                 close()
                 onDuplicate()
             }
-            SwipeAction(
-                icon = Icons.Default.SwapHoriz,
-                label = "Move",
-                color = Color(0xFF6A1B9A)
-            ) {
+            SwipeAction(Icons.Default.SwapHoriz, "Move", Color(0xFF6A1B9A)) {
                 close()
                 onMove()
             }
@@ -1124,6 +1191,7 @@ private fun TaskRowCard(
         Card(
             shape = shape,
             colors = CardDefaults.cardColors(containerColor = cardColor),
+            border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.7f)),
             modifier = Modifier
                 .fillMaxWidth()
                 .offset { IntOffset(offsetX.value.roundToInt(), 0) }
@@ -1143,81 +1211,89 @@ private fun TaskRowCard(
                     if (offsetX.value < -1f) close() else onEdit()
                 }
         ) {
-            Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
-                Text(
-                    text = task.name,
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(Modifier.height(4.dp))
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(16.dp)
+            Row(modifier = Modifier.height(IntrinsicSize.Min)) {
+                Box(modifier = Modifier.width(5.dp).fillMaxHeight().background(accent))
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(horizontal = 14.dp, vertical = 12.dp)
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            Icons.Default.Schedule,
-                            contentDescription = null,
-                            tint = dueColor,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(Modifier.width(5.dp))
-                        Text(
-                            text = due.text,
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = dueColor
-                        )
-                    }
-                    if (reminderText != null) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                Icons.Default.Notifications,
-                                contentDescription = null,
-                                tint = if (dark) Color(0xFFFFB74D) else Color(0xFF9A6200),
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(Modifier.width(4.dp))
-                            Text(
-                                text = reminderText,
-                                fontSize = 16.sp,
-                                color = if (dark) Color(0xFFFFB74D) else Color(0xFF9A6200)
-                            )
-                        }
-                    }
-                }
-                Spacer(Modifier.height(4.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    RoomIcon(room, 22.dp)
-                    Spacer(Modifier.width(6.dp))
                     Text(
-                        text = roomName +
-                            (groupName?.let { " - $it" } ?: "") +
-                            if (task.isMandatory) "" else " - Optional",
-                        fontSize = 15.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                if (task.note.isNotBlank()) {
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = task.note,
-                        fontSize = 14.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2,
+                        text = task.name,
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.fillMaxWidth()
                     )
-                }
-                task.subtasks.forEach { sub ->
+                    Spacer(Modifier.height(6.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Surface(shape = RoundedCornerShape(50), color = dueColor.copy(alpha = 0.13f)) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    Icons.Default.Schedule,
+                                    contentDescription = null,
+                                    tint = dueColor,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(Modifier.width(5.dp))
+                                Text(
+                                    text = due.text,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = dueColor
+                                )
+                            }
+                        }
+                        if (reminderText != null) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    Icons.Default.Notifications,
+                                    contentDescription = null,
+                                    tint = colors.onSurfaceVariant,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(Modifier.width(3.dp))
+                                Text(reminderText, fontSize = 14.sp, color = colors.onSurfaceVariant)
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(
-                            checked = sub.isDone,
-                            onCheckedChange = { checked -> onToggleSubtask(sub.id, checked) }
+                        RoomIcon(room, 22.dp)
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = roomName +
+                                (groupName?.let { "  \u00B7  $it" } ?: "") +
+                                if (task.isMandatory) "" else "  \u00B7  Optional",
+                            fontSize = 14.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            color = colors.onSurfaceVariant
                         )
-                        Text(sub.title, fontSize = 16.sp)
+                    }
+                    if (task.note.isNotBlank()) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = task.note,
+                            fontSize = 14.sp,
+                            color = colors.onSurfaceVariant,
+                            maxLines = 2,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                    task.subtasks.forEach { sub ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(
+                                checked = sub.isDone,
+                                onCheckedChange = { checked -> onToggleSubtask(sub.id, checked) }
+                            )
+                            Text(sub.title, fontSize = 15.sp)
+                        }
                     }
                 }
             }
@@ -1399,7 +1475,6 @@ private fun GroupEditorDialog(
     )
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun MoveTaskDialog(
     task: TaskEntity,
@@ -1410,40 +1485,271 @@ private fun MoveTaskDialog(
 ) {
     var roomId by remember { mutableStateOf(task.roomId) }
     var groupId by remember { mutableStateOf(task.groupId) }
+    var pickRoom by remember { mutableStateOf(false) }
+    var pickGroup by remember { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Move \"${task.name}\"") },
         text = {
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                item {
-                    Text("Room:", fontWeight = FontWeight.SemiBold)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        FilterChip(selected = roomId == null, onClick = { roomId = null }, label = { Text("House") })
-                        rooms.forEach { room ->
-                            FilterChip(
-                                selected = roomId == room.id,
-                                onClick = { roomId = room.id },
-                                label = { Text(room.name) }
-                            )
-                        }
+            Column {
+                SelectorField(
+                    label = "Room",
+                    value = rooms.firstOrNull { it.id == roomId }?.name ?: "House",
+                    room = rooms.firstOrNull { it.id == roomId },
+                    onClick = { pickRoom = true }
+                )
+                Spacer(Modifier.height(8.dp))
+                SelectorField(
+                    label = "Group",
+                    value = groups.firstOrNull { it.id == groupId }?.name ?: "None",
+                    icon = Icons.Default.Folder,
+                    onClick = { pickGroup = true }
+                )
+            }
+        },
+        confirmButton = { Button(onClick = { onSave(roomId, groupId) }) { Text("Move") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
+    if (pickRoom) {
+        PickListDialog(
+            title = "Room",
+            options = roomOptions(rooms),
+            selectedId = roomId,
+            onDismiss = { pickRoom = false },
+            onPick = {
+                roomId = it
+                pickRoom = false
+            }
+        )
+    }
+    if (pickGroup) {
+        PickListDialog(
+            title = "Group",
+            options = groupOptions(groups),
+            selectedId = groupId,
+            emptyHint = if (groups.isEmpty()) "No groups yet. Create them in More > Groups." else null,
+            onDismiss = { pickGroup = false },
+            onPick = {
+                groupId = it
+                pickGroup = false
+            }
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun RepeatEditorDialog(
+    initial: RepeatConfig,
+    onDismiss: () -> Unit,
+    onSave: (RepeatConfig) -> Unit
+) {
+    val locale = LocalConfiguration.current.locales[0]
+    var config by remember { mutableStateOf(initial) }
+    val types = remember { RepeatType.entries.filter { it != RepeatType.MANUAL } }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Repeat schedule") },
+        text = {
+            LazyColumn(modifier = Modifier.heightIn(max = 460.dp)) {
+                items(types, key = { it.name }) { type ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { config = config.copy(type = type) }
+                            .padding(vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        RadioButton(selected = config.type == type, onClick = null)
+                        Spacer(Modifier.width(12.dp))
+                        Text(type.label(), fontSize = 17.sp)
                     }
                 }
-                item {
-                    Text("Group:", fontWeight = FontWeight.SemiBold)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        FilterChip(selected = groupId == null, onClick = { groupId = null }, label = { Text("None") })
-                        groups.forEach { group ->
-                            FilterChip(
-                                selected = groupId == group.id,
-                                onClick = { groupId = group.id },
-                                label = { Text(group.name) }
+                if (config.type == RepeatType.CUSTOM) {
+                    item(key = "custom_editor") {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            HorizontalDivider()
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("Every", fontSize = 16.sp)
+                                Spacer(Modifier.width(8.dp))
+                                OutlinedIconButton(onClick = {
+                                    config = config.copy(customInterval = (config.customInterval - 1).coerceAtLeast(1))
+                                }) { Text("-", fontSize = 20.sp) }
+                                Text(
+                                    text = config.customInterval.toString(),
+                                    fontSize = 20.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(horizontal = 14.dp)
+                                )
+                                OutlinedIconButton(onClick = {
+                                    config = config.copy(customInterval = (config.customInterval + 1).coerceAtMost(99))
+                                }) { Text("+", fontSize = 20.sp) }
+                            }
+                            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                                CustomUnit.entries.forEachIndexed { index, unit ->
+                                    SegmentedButton(
+                                        selected = config.customUnit == unit,
+                                        onClick = { config = config.copy(customUnit = unit) },
+                                        shape = SegmentedButtonDefaults.itemShape(index, CustomUnit.entries.size),
+                                        icon = {},
+                                        label = {
+                                            Text(
+                                                unit.name.lowercase().replaceFirstChar(Char::uppercase),
+                                                fontSize = 13.sp,
+                                                maxLines = 1,
+                                                softWrap = false
+                                            )
+                                        }
+                                    )
+                                }
+                            }
+                            when (config.customUnit) {
+                                CustomUnit.WEEKS -> {
+                                    Text("On weekdays (optional)", style = MaterialTheme.typography.bodySmall)
+                                    FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        DayOfWeek.entries.forEach { dow ->
+                                            val active = config.weekDays.contains(dow)
+                                            FilterChip(
+                                                selected = active,
+                                                onClick = {
+                                                    config = config.copy(weekDays = if (active) config.weekDays - dow else config.weekDays + dow)
+                                                },
+                                                label = { Text(dow.getDisplayName(TextStyle.SHORT, locale)) }
+                                            )
+                                        }
+                                    }
+                                }
+                                CustomUnit.MONTHS -> {
+                                    Text("On dates (optional)", style = MaterialTheme.typography.bodySmall)
+                                    FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        (1..31).forEach { dayNum ->
+                                            val active = config.monthDates.contains(dayNum)
+                                            FilterChip(
+                                                selected = active,
+                                                onClick = {
+                                                    config = config.copy(monthDates = if (active) config.monthDates - dayNum else config.monthDates + dayNum)
+                                                },
+                                                label = { Text("$dayNum") }
+                                            )
+                                        }
+                                    }
+                                }
+                                CustomUnit.YEARS -> {
+                                    Text("In months (optional)", style = MaterialTheme.typography.bodySmall)
+                                    FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        (1..12).forEach { m ->
+                                            val active = config.yearMonths.contains(m)
+                                            FilterChip(
+                                                selected = active,
+                                                onClick = {
+                                                    config = config.copy(yearMonths = if (active) config.yearMonths - m else config.yearMonths + m)
+                                                },
+                                                label = { Text(Month.of(m).getDisplayName(TextStyle.SHORT, locale)) }
+                                            )
+                                        }
+                                    }
+                                }
+                                CustomUnit.DAYS -> Unit
+                            }
+                            Text(
+                                text = config.describe(),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
                 }
             }
         },
-        confirmButton = { Button(onClick = { onSave(roomId, groupId) }) { Text("Move") } },
+        confirmButton = { Button(onClick = { onSave(config) }) { Text("Save") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
+}
+
+private data class PickOption(val id: Long?, val title: String, val room: RoomEntity? = null, val showRoomIcon: Boolean = false)
+
+private fun roomOptions(rooms: List<RoomEntity>): List<PickOption> =
+    listOf(PickOption(null, "House", null, true)) +
+        rooms.sortedBy { it.name.lowercase() }.map { PickOption(it.id, it.name, it, true) }
+
+private fun groupOptions(groups: List<TaskGroupEntity>): List<PickOption> =
+    listOf(PickOption(null, "None")) +
+        groups.sortedBy { it.name.lowercase() }.map { PickOption(it.id, it.name) }
+
+/** A tappable field that shows the current choice and opens a selection list. */
+@Composable
+private fun SelectorField(
+    label: String,
+    value: String,
+    room: RoomEntity? = null,
+    icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
+    onClick: () -> Unit
+) {
+    OutlinedButton(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+    ) {
+        if (icon != null) {
+            Icon(icon, contentDescription = null, modifier = Modifier.size(24.dp))
+            Spacer(Modifier.width(10.dp))
+        } else {
+            RoomIcon(room, 28.dp)
+            Spacer(Modifier.width(10.dp))
+        }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(label, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(value, fontSize = 17.sp)
+        }
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
+    }
+}
+
+@Composable
+private fun PickListDialog(
+    title: String,
+    options: List<PickOption>,
+    selectedId: Long?,
+    onDismiss: () -> Unit,
+    onPick: (Long?) -> Unit,
+    emptyHint: String? = null
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Column {
+                LazyColumn(modifier = Modifier.heightIn(max = 420.dp)) {
+                    items(options, key = { it.id ?: -1L }) { option ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onPick(option.id) }
+                                .padding(vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RadioButton(selected = option.id == selectedId, onClick = null)
+                            Spacer(Modifier.width(12.dp))
+                            if (option.showRoomIcon) {
+                                RoomIcon(option.room, 32.dp)
+                                Spacer(Modifier.width(12.dp))
+                            }
+                            Text(option.title, fontSize = 17.sp)
+                        }
+                    }
+                }
+                if (emptyHint != null) {
+                    Text(
+                        emptyHint,
+                        modifier = Modifier.padding(top = 8.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        },
+        confirmButton = {},
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
     )
 }
@@ -1567,6 +1873,9 @@ private fun TaskEditorDialog(
     var newSubtaskTitle by remember { mutableStateOf("") }
     var pickDate by remember { mutableStateOf(false) }
     var pickTime by remember { mutableStateOf(false) }
+    var pickRoom by remember { mutableStateOf(false) }
+    var pickGroup by remember { mutableStateOf(false) }
+    var pickRepeat by remember { mutableStateOf(false) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1590,39 +1899,19 @@ private fun TaskEditorDialog(
                 }
 
                 item {
-                    Text("Assigned to:", fontWeight = FontWeight.SemiBold)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        FilterChip(
-                            selected = selectedRoomId == null,
-                            onClick = { selectedRoomId = null },
-                            label = { Text("House") }
-                        )
-                        rooms.forEach { room ->
-                            FilterChip(
-                                selected = selectedRoomId == room.id,
-                                onClick = { selectedRoomId = room.id },
-                                label = { Text(room.name) }
-                            )
-                        }
-                    }
-                }
-
-                item {
-                    Text("Task group (optional):", fontWeight = FontWeight.SemiBold)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        FilterChip(
-                            selected = selectedGroupId == null,
-                            onClick = { selectedGroupId = null },
-                            label = { Text("None") }
-                        )
-                        groups.forEach { grp ->
-                            FilterChip(
-                                selected = selectedGroupId == grp.id,
-                                onClick = { selectedGroupId = grp.id },
-                                label = { Text(grp.name) }
-                            )
-                        }
-                    }
+                    SelectorField(
+                        label = "Assigned to",
+                        value = rooms.firstOrNull { it.id == selectedRoomId }?.name ?: "House",
+                        room = rooms.firstOrNull { it.id == selectedRoomId },
+                        onClick = { pickRoom = true }
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    SelectorField(
+                        label = "Task group (optional)",
+                        value = groups.firstOrNull { it.id == selectedGroupId }?.name ?: "None",
+                        icon = Icons.Default.Folder,
+                        onClick = { pickGroup = true }
+                    )
                 }
 
                 item {
@@ -1656,86 +1945,13 @@ private fun TaskEditorDialog(
 
                 item {
                     HorizontalDivider()
-                    Text("Repeat schedule:", fontWeight = FontWeight.SemiBold)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        RepeatType.entries.filter { it != RepeatType.MANUAL }.forEach { type ->
-                            FilterChip(
-                                selected = repeatConfig.type == type,
-                                onClick = { repeatConfig = repeatConfig.copy(type = type) },
-                                label = { Text(type.label()) }
-                            )
-                        }
-                    }
-                    if (repeatConfig.type == RepeatType.CUSTOM) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("Every ${repeatConfig.customInterval}")
-                            TextButton(onClick = {
-                                repeatConfig = repeatConfig.copy(
-                                    customInterval = (repeatConfig.customInterval - 1).coerceAtLeast(1)
-                                )
-                            }) { Text("-") }
-                            TextButton(onClick = {
-                                repeatConfig = repeatConfig.copy(customInterval = repeatConfig.customInterval + 1)
-                            }) { Text("+") }
-                        }
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            CustomUnit.entries.forEach { unit ->
-                                FilterChip(
-                                    selected = repeatConfig.customUnit == unit,
-                                    onClick = { repeatConfig = repeatConfig.copy(customUnit = unit) },
-                                    label = { Text(unit.name.lowercase().replaceFirstChar(Char::uppercase)) }
-                                )
-                            }
-                        }
-                        if (repeatConfig.customUnit == CustomUnit.WEEKS) {
-                            Text("On weekdays (optional):", style = MaterialTheme.typography.bodySmall)
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                DayOfWeek.entries.forEach { dow ->
-                                    val active = repeatConfig.weekDays.contains(dow)
-                                    FilterChip(
-                                        selected = active,
-                                        onClick = {
-                                            val updated = if (active) repeatConfig.weekDays - dow else repeatConfig.weekDays + dow
-                                            repeatConfig = repeatConfig.copy(weekDays = updated)
-                                        },
-                                        label = { Text(dow.getDisplayName(TextStyle.SHORT, locale)) }
-                                    )
-                                }
-                            }
-                        }
-                        if (repeatConfig.customUnit == CustomUnit.MONTHS) {
-                            Text("On dates (optional):", style = MaterialTheme.typography.bodySmall)
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                (1..31).forEach { dayNum ->
-                                    val active = repeatConfig.monthDates.contains(dayNum)
-                                    FilterChip(
-                                        selected = active,
-                                        onClick = {
-                                            val updated = if (active) repeatConfig.monthDates - dayNum else repeatConfig.monthDates + dayNum
-                                            repeatConfig = repeatConfig.copy(monthDates = updated)
-                                        },
-                                        label = { Text("$dayNum") }
-                                    )
-                                }
-                            }
-                        }
-                        if (repeatConfig.customUnit == CustomUnit.YEARS) {
-                            Text("In months (optional):", style = MaterialTheme.typography.bodySmall)
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                (1..12).forEach { m ->
-                                    val active = repeatConfig.yearMonths.contains(m)
-                                    FilterChip(
-                                        selected = active,
-                                        onClick = {
-                                            val updated = if (active) repeatConfig.yearMonths - m else repeatConfig.yearMonths + m
-                                            repeatConfig = repeatConfig.copy(yearMonths = updated)
-                                        },
-                                        label = { Text(Month.of(m).getDisplayName(TextStyle.SHORT, locale)) }
-                                    )
-                                }
-                            }
-                        }
-                    }
+                    Spacer(Modifier.height(8.dp))
+                    SelectorField(
+                        label = "Repeat schedule",
+                        value = repeatConfig.describe(),
+                        icon = Icons.Default.Repeat,
+                        onClick = { pickRepeat = true }
+                    )
                 }
 
                 item {
@@ -1880,6 +2096,41 @@ private fun TaskEditorDialog(
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
     )
 
+    if (pickRepeat) {
+        RepeatEditorDialog(
+            initial = repeatConfig,
+            onDismiss = { pickRepeat = false },
+            onSave = {
+                repeatConfig = it
+                pickRepeat = false
+            }
+        )
+    }
+    if (pickRoom) {
+        PickListDialog(
+            title = "Assigned to",
+            options = roomOptions(rooms),
+            selectedId = selectedRoomId,
+            onDismiss = { pickRoom = false },
+            onPick = {
+                selectedRoomId = it
+                pickRoom = false
+            }
+        )
+    }
+    if (pickGroup) {
+        PickListDialog(
+            title = "Task group",
+            options = groupOptions(groups),
+            selectedId = selectedGroupId,
+            emptyHint = if (groups.isEmpty()) "No groups yet. Create them in More > Groups." else null,
+            onDismiss = { pickGroup = false },
+            onPick = {
+                selectedGroupId = it
+                pickGroup = false
+            }
+        )
+    }
     if (pickDate) {
         HcDatePickerDialog(
             initial = dueDate,

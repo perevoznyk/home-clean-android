@@ -4,6 +4,9 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bathtub
@@ -39,6 +42,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -173,4 +177,40 @@ fun HcTimePickerDialog(
         confirmButton = { TextButton(onClick = { onPick(state.hour, state.minute) }) { Text("OK") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
     )
+}
+
+private val ROOM_ACCENTS = listOf(
+    Color(0xFF26A69A), Color(0xFF5C6BC0), Color(0xFFEF6C00), Color(0xFF8E24AA), Color(0xFF43A047),
+    Color(0xFFD81B60), Color(0xFF1E88E5), Color(0xFFF9A825), Color(0xFF6D4C41), Color(0xFF00ACC1)
+)
+
+/** A stable accent colour per room; null (the whole house) uses the given fallback. */
+fun roomAccent(roomId: Long?, fallback: Color, dark: Boolean): Color {
+    if (roomId == null) return fallback
+    val base = ROOM_ACCENTS[(roomId % ROOM_ACCENTS.size).toInt().let { if (it < 0) it + ROOM_ACCENTS.size else it }]
+    return if (dark) androidx.compose.ui.graphics.lerp(base, Color.White, 0.25f) else base
+}
+
+@Composable
+fun SectionHeader(text: String, count: Int) {
+    androidx.compose.foundation.layout.Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 4.dp, end = 4.dp, top = 12.dp, bottom = 2.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = text,
+            fontSize = 14.sp,
+            fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+            letterSpacing = 0.4.sp,
+            color = MaterialTheme.colorScheme.primary
+        )
+        androidx.compose.foundation.layout.Spacer(Modifier.size(8.dp))
+        Text(
+            text = count.toString(),
+            fontSize = 13.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
 }

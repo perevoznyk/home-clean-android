@@ -14,8 +14,8 @@ android {
         applicationId = "eu.belgium.perevoznyk.home.clean"
         minSdk = 26
         targetSdk = 37
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 4
+        versionName = "1.0.3"
     }
 
     buildTypes {
