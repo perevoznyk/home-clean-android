@@ -4,7 +4,6 @@
   <p><strong>Your intelligent companion for planning, tracking, and automating home cleaning and maintenance chores.</strong></p>
 
   <p>
-    <img src="https://img.shields.io/badge/Platform-Android%208.0%2B%20(API%2026%--37)-blue.svg" alt="Platform">
     <img src="https://img.shields.io/badge/Kotlin-2.0%2B-purple.svg" alt="Kotlin">
     <img src="https://img.shields.io/badge/Jetpack%20Compose-Material%203-brightgreen.svg" alt="Jetpack Compose">
     <img src="https://img.shields.io/badge/Architecture-MVVM%20%2B%20Room-orange.svg" alt="Architecture">
